@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GhostZero v1.0 | Live WebGPU Active Solid-State LiDAR &amp; RGB-D Perception</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23040812'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2300f5c4' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #030712;
+      --panel: #081022;
+      --panel2: #0d1830;
+      --border: #1e2d4a;
+      --accent: #00f5c4;
+      --cyan: #38bdf8;
+      --amber: #fbbf24;
+      --rose: #f87171;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 20% 0%, #0b1b36 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: rgba(6, 12, 26, 0.92);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      background: rgba(0, 245, 196, 0.12);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+    }
+    .title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .pill {
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-family: Consolas, "JetBrains Mono", monospace;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+    }
+    .pill b { color: var(--accent); }
+    .pill.link a {
+      color: var(--cyan);
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .pill.link a:hover { text-decoration: underline; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 310px;
+      gap: 16px;
+      padding: 16px 20px;
+      max-width: 1560px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 1020px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .stage-wrap {
+      position: relative;
+      background: #02050d;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .canvas-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #02060f;
+      cursor: grab;
+      user-select: none;
+    }
+    .canvas-box:active { cursor: grabbing; }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .hud-tag {
+      position: absolute;
+      top: 12px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: Consolas, monospace;
+      background: rgba(4, 10, 22, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      pointer-events: none;
+    }
+    #tagLeft { left: 12px; color: var(--amber); border-color: rgba(251, 191, 36, 0.65); }
+    #tagRight { right: 12px; color: var(--accent); border-color: rgba(0, 245, 196, 0.7); }
+    .stage-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .stage-foot code { color: var(--cyan); font-family: Consolas, monospace; }
+    aside {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .sec-title {
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--cyan);
+      margin-bottom: 6px;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    button.mode-btn {
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button.mode-btn:hover { border-color: var(--cyan); }
+    button.mode-btn.active {
+      background: rgba(0, 245, 196, 0.14);
+      border-color: var(--accent);
+      color: #5eead4;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      margin-bottom: 6px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+    select, .act-btn {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+      color: var(--text);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .act-btn:hover { border-color: var(--accent); }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-family: Consolas, monospace;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(30, 45, 74, 0.6);
+    }
+    .kv span:first-child { color: var(--muted); }
+    .kv span:last-child { color: #e2e8f0; font-weight: 700; }
+    .kv .ok { color: var(--accent); }
+    #fallback {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(3, 7, 18, 0.94);
+      padding: 24px;
+      text-align: center;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #fallback h2 { color: var(--amber); font-size: 18px; }
+    #fallback p { color: var(--muted); max-width: 520px; font-size: 13.5px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="badge">GHOSTZERO v1.0</span>
+      <div>
+        <div class="title">Live WebGPU Ghost-Sensor Perception Simulator</div>
+        <div class="sub">Zero Neural Weights | 100% Blind SE(3) | Glass, Wet Asphalt &amp; Chrome Multi-Path Unfolding</div>
+      </div>
+    </div>
+    <div class="pills">
+      <div class="pill">AI Weights: <b>0.0 MB</b></div>
+      <div class="pill">World Hash: <b>1.00 MB</b></div>
+      <div class="pill">Pulses: <b id="hudPulse">--</b></div>
+      <div class="pill">FPS: <b id="hudFps">--</b></div>
+      <div class="pill link"><a href="https://github.com/jacksonjp0311-gif/ghostzero" target="_blank" rel="noopener">GitHub Repo</a></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="stage-wrap">
+      <div class="canvas-box" id="canvasBox">
+        <canvas id="gpuCanvas"></canvas>
+        <div class="hud-tag" id="tagLeft">LEFT: Joint-Bilateral SDK (4.6m Ghost Holes)</div>
+        <div class="hud-tag" id="tagRight">RIGHT: GhostZero v1.0 Active (&lt;= 1.000 pulse)</div>
+        <div id="fallback">
+          <h2>WebGPU Required for Live GPU Compute</h2>
+          <p id="fallbackMsg">Open this page in Chrome 113+, Edge 113+, or Safari 26+ with WebGPU enabled, or run the native Rust DX12/Vulkan/Metal binary from GitHub.</p>
+        </div>
+      </div>
+      <div class="stage-foot">
+        <div>Drag canvas to orbit rover camera | Scroll to zoom | <code>gt_buf</code> never bound to Pass 2-4</div>
+        <div id="hudAdapter">Initializing WebGPU...</div>
+      </div>
+    </section>
+
+    <aside>
+      <div>
+        <div class="sec-title">Ghost-Sensor View Mode</div>
+        <div class="btn-grid" id="viewBtns">
+          <button class="mode-btn active" data-view="split_jb">Split: Joint-Bilateral | GhostZero</button>
+          <button class="mode-btn" data-view="split_raw">Split: Raw 1-Pulse LiDAR | GhostZero</button>
+          <button class="mode-btn" data-view="full_gz">Full: GhostZero Metric Depth</button>
+          <button class="mode-btn" data-view="shaded_3d">Shaded 3D Phosphor Contours</button>
+          <button class="mode-btn" data-view="beam_map">Active Beam Steering (0x-4x)</button>
+          <button class="mode-btn" data-view="ghost_mask">Detected Ghost-Unfold Overlay</button>
+          <button class="mode-btn" data-view="err_map">1.5m Lethal Error Heatmap</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Split Comparison Wiper</div>
+        <div class="row"><span>Left Baseline</span><span id="splitVal">50%</span><span>GhostZero</span></div>
+        <input type="range" id="splitSlider" min="5" max="95" value="50" />
+      </div>
+
+      <div>
+        <div class="sec-title">Sensor Resolution &amp; Motion</div>
+        <select id="resSelect">
+          <option value="960x540" selected>960 x 540 (Interactive HD)</option>
+          <option value="1280x720">1280 x 720 (720p HD)</option>
+          <option value="640x360">640 x 360 (Ultra-Light)</option>
+        </select>
+        <div class="btn-row" style="margin-top: 8px;">
+          <button class="act-btn" id="btnPlay">Pause Rover</button>
+          <button class="act-btn" id="btnReset">Reset Cam</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Live Telemetry</div>
+        <div class="kv"><span>Frame Index</span><span id="kvFrame">0</span></div>
+        <div class="kv"><span>Mean Pulses / px</span><span id="kvPulse" class="ok">1.0000</span></div>
+        <div class="kv"><span>IEC Laser Cap</span><span class="ok">&lt;= 1.0000</span></div>
+        <div class="kv"><span>4x Wake Pixels</span><span id="kvDisocc">0</span></div>
+        <div class="kv"><span>2x Pole/Edge Px</span><span id="kvEdge">0</span></div>
+        <div class="kv"><span>0x Calm Skip p</span><span id="kvSkip">0.12</span></div>
+        <div class="kv"><span>Neural Weights</span><span class="ok">0.0 MB</span></div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="./demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480" width="1200" height="480" font-family="Segoe UI,Inter,system-ui,sans-serif">
+  <defs>
+    <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00f5c4"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#00f5c4"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="480" rx="16" fill="#040812"/>
+  <rect x="1" y="1" width="1198" height="478" rx="15" fill="none" stroke="#1e2d4a" stroke-width="1.4"/>
+
+  <text x="32" y="42" fill="#f8fafc" font-size="22" font-weight="800">GhostZero v1.0 Closed-Loop Single-Encoder GPU Architecture</text>
+  <text x="32" y="64" fill="#94a3b8" font-size="13" font-family="Consolas,monospace">Strictly &lt;= 5 Storage Buffers / Pass (100% WebGPU Default) | 1.00 MB 3D World Hash | 0.0 MB AI Weights</text>
+  <rect x="32" y="76" width="1136" height="2" fill="url(#bar)" fill-opacity="0.7"/>
+
+  <!-- 5 Stage Boxes -->
+  <!-- Pass 0 -->
+  <rect x="28" y="108" width="204" height="178" rx="12" fill="#081428" stroke="#fbbf24" stroke-width="1.6"/>
+  <text x="42" y="132" fill="#fcd34d" font-size="11.5" font-weight="800" font-family="Consolas,monospace">PASS 0 (PRE-SCAN)</text>
+  <text x="42" y="154" fill="#f8fafc" font-size="15" font-weight="800">SE(3) Active Steer</text>
+  <text x="42" y="178" fill="#cbd5e1" font-size="12">- Lock-free atomicMin splat</text>
+  <text x="42" y="198" fill="#cbd5e1" font-size="12">- 4x pulses: disocc wake</text>
+  <text x="42" y="218" fill="#cbd5e1" font-size="12">- 2x pulses: 9cm pole edge</text>
+  <text x="42" y="238" fill="#cbd5e1" font-size="12">- 0x blue-noise calm skip</text>
+  <text x="42" y="266" fill="#fbbf24" font-size="11.5" font-weight="700" font-family="Consolas,monospace">Hardware Cap &lt;= 1.000p</text>
+
+  <!-- Pass 1 -->
+  <rect x="260" y="108" width="208" height="178" rx="12" fill="#081428" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="274" y="132" fill="#7dd3fc" font-size="11.5" font-weight="800" font-family="Consolas,monospace">PASS 1 (SENSOR)</text>
+  <text x="274" y="154" fill="#f8fafc" font-size="15" font-weight="800">Multi-Pulse Acquire</text>
+  <text x="274" y="178" fill="#cbd5e1" font-size="12">- Real ToF/LiDAR returns</text>
+  <text x="274" y="198" fill="#cbd5e1" font-size="12">- Multi-path ghosts + fly px</text>
+  <text x="274" y="218" fill="#cbd5e1" font-size="12">- Blind 32-bin IMU ground</text>
+  <text x="274" y="238" fill="#cbd5e1" font-size="12">- Blind SE(3) dyn velocity</text>
+  <rect x="272" y="250" width="184" height="24" rx="6" fill="#2b0f1b" stroke="#f87171" stroke-width="1"/>
+  <text x="364" y="266" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="700" font-family="Consolas,monospace">gt_buf ISOLATED HERE</text>
+
+  <!-- Pass 2 -->
+  <rect x="496" y="108" width="212" height="178" rx="12" fill="#071f26" stroke="#00f5c4" stroke-width="1.8"/>
+  <text x="510" y="132" fill="#5eead4" font-size="11.5" font-weight="800" font-family="Consolas,monospace">PASS 2 (LAW 1 - FIRST!)</text>
+  <text x="510" y="154" fill="#f8fafc" font-size="15" font-weight="800">Radiometric Unfold</text>
+  <text x="510" y="178" fill="#cbd5e1" font-size="12">- Runs BEFORE spatial filt</text>
+  <text x="510" y="198" fill="#cbd5e1" font-size="12">- Fresnel I * r^2 pairing</text>
+  <text x="510" y="218" fill="#cbd5e1" font-size="12">- Stokes IMU ground closure</text>
+  <text x="510" y="238" fill="#cbd5e1" font-size="12">- 2D frame 1/z span unfold</text>
+  <text x="510" y="266" fill="#00f5c4" font-size="11.5" font-weight="700" font-family="Consolas,monospace">32.2x-40.6x Ghost Cut</text>
+
+  <!-- Pass 3 -->
+  <rect x="736" y="108" width="208" height="178" rx="12" fill="#081428" stroke="#a78bfa" stroke-width="1.6"/>
+  <text x="750" y="132" fill="#c4b5fd" font-size="11.5" font-weight="800" font-family="Consolas,monospace">PASS 3 (LAW 2)</text>
+  <text x="750" y="154" fill="#f8fafc" font-size="15" font-weight="800">Straddle + 1MB Hash</text>
+  <text x="750" y="178" fill="#cbd5e1" font-size="12">- 1D-pole topology lock</text>
+  <text x="750" y="198" fill="#cbd5e1" font-size="12">- Convex-straddle snap</text>
+  <text x="750" y="218" fill="#cbd5e1" font-size="12">- Co-moving SE(3) EMA</text>
+  <text x="750" y="238" fill="#cbd5e1" font-size="12">- 1MB occ/carve surfel hash</text>
+  <text x="750" y="266" fill="#c4b5fd" font-size="11.5" font-weight="700" font-family="Consolas,monospace">Nyquist 2f Refresh Lock</text>
+
+  <!-- Pass 4 -->
+  <rect x="972" y="108" width="200" height="178" rx="12" fill="#071f26" stroke="#00f5c4" stroke-width="1.8"/>
+  <text x="986" y="132" fill="#5eead4" font-size="11.5" font-weight="800" font-family="Consolas,monospace">PASS 4 (LAW 3)</text>
+  <text x="986" y="154" fill="#f8fafc" font-size="15" font-weight="800">Projective EM-WLTR</text>
+  <text x="986" y="178" fill="#cbd5e1" font-size="12">- Inverse depth q = 1/z</text>
+  <text x="986" y="198" fill="#cbd5e1" font-size="12">- Exact 3x3 Cramer plane</text>
+  <text x="986" y="218" fill="#cbd5e1" font-size="12">- Pure metric 0.5/z^2 gate</text>
+  <text x="986" y="238" fill="#cbd5e1" font-size="12">- Zero 86 deg grazing bias</text>
+  <text x="986" y="266" fill="#00f5c4" font-size="11.5" font-weight="700" font-family="Consolas,monospace">2.16 ms @ 1920x1080</text>
+
+  <!-- Forward Arrows -->
+  <line x1="232" y1="196" x2="256" y2="196" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arr)"/>
+  <line x1="468" y1="196" x2="492" y2="196" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arr)"/>
+  <line x1="708" y1="196" x2="732" y2="196" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arr)"/>
+  <line x1="944" y1="196" x2="968" y2="196" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arr)"/>
+
+  <!-- Closed-Loop Feedback Path (Pass 4 -> Pass 0 next frame) -->
+  <path d="M 1072 286 L 1072 332 L 130 332 L 130 290" fill="none" stroke="#00f5c4" stroke-width="2.2" stroke-dasharray="7,4" marker-end="url(#arrG)"/>
+  <rect x="404" y="316" width="392" height="30" rx="15" fill="#052427" stroke="#00f5c4" stroke-width="1.2"/>
+  <text x="600" y="335" text-anchor="middle" fill="#5eead4" font-size="12" font-weight="700" font-family="Consolas,monospace">CLOSED-LOOP SE(3) FEEDBACK -> NEXT FRAME BEAM MAP</text>
+
+  <!-- Drop-In Multi-Engine Strip -->
+  <rect x="28" y="372" width="1144" height="82" rx="12" fill="#081122" stroke="#1e2d4a" stroke-width="1.2"/>
+  <text x="48" y="396" fill="#94a3b8" font-size="11.5" font-weight="800" letter-spacing="1">DROP-IN CROSS-ENGINE TARGETS (100% VENDOR-FREE, ZERO PYTORCH, ZERO CUDA LOCK-IN)</text>
+  <g font-family="Consolas,monospace" font-size="12" font-weight="700">
+    <rect x="48" y="408" width="206" height="32" rx="7" fill="#0f1d36" stroke="#00f5c4" stroke-opacity="0.6"/>
+    <text x="151" y="428" text-anchor="middle" fill="#5eead4">Rust wgpu (DX12/VK/MTL)</text>
+
+    <rect x="270" y="408" width="206" height="32" rx="7" fill="#0f1d36" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="373" y="428" text-anchor="middle" fill="#7dd3fc">Live Browser WebGPU</text>
+
+    <rect x="492" y="408" width="218" height="32" rx="7" fill="#0f1d36" stroke="#a78bfa" stroke-opacity="0.6"/>
+    <text x="601" y="428" text-anchor="middle" fill="#c4b5fd">Python / ROS 2 / RealSense</text>
+
+    <rect x="726" y="408" width="204" height="32" rx="7" fill="#0f1d36" stroke="#fbbf24" stroke-opacity="0.6"/>
+    <text x="828" y="428" text-anchor="middle" fill="#fcd34d">GLSL (Vulkan/Gazebo)</text>
+
+    <rect x="946" y="408" width="208" height="32" rx="7" fill="#0f1d36" stroke="#f87171" stroke-opacity="0.6"/>
+    <text x="1050" y="428" text-anchor="middle" fill="#fca5a5">HLSL (DX12/Isaac/UE5)</text>
+  </g>
+</svg>

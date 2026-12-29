@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ghostzero"
+version = "1.0.0"
+description = "Zero-neural-weight, zero-PyTorch Python / ROS 2 / Intel RealSense / KITTI depth perception SDK & SHA-256 receipt verifier for GhostZero"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+ghostzero-py = "ghostzero.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]

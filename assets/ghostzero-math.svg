@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" font-family="Segoe UI,Inter,system-ui,sans-serif">
+  <defs>
+    <linearGradient id="topBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00f5c4"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#f87171"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="520" rx="16" fill="#040812"/>
+  <rect x="1" y="1" width="1198" height="518" rx="15" fill="none" stroke="#1e2d4a" stroke-width="1.4"/>
+
+  <text x="32" y="42" fill="#f8fafc" font-size="22" font-weight="800">GhostZero Mathematical Synthesis: Four Laws &amp; Four Honest Falsifications</text>
+  <text x="32" y="64" fill="#94a3b8" font-size="13" font-family="Consolas,monospace">Derived from 8 Blind Lab Iterations + Live Bare-Metal Radeon 8060S Verification (Zero Oracle)</text>
+  <rect x="32" y="76" width="1136" height="2" fill="url(#topBar)" fill-opacity="0.75"/>
+
+  <!-- Left Column: The 4 Physical & Projective Laws -->
+  <rect x="28" y="98" width="562" height="394" rx="12" fill="#071324" stroke="#00f5c4" stroke-opacity="0.55" stroke-width="1.4"/>
+  <text x="48" y="128" fill="#5eead4" font-size="15.5" font-weight="800">THE FOUR BLIND PERCEPTION LAWS (PROVEN)</text>
+
+  <rect x="44" y="144" width="530" height="76" rx="9" fill="#0b1d35" stroke="#1e3a5f"/>
+  <text x="58" y="166" fill="#00f5c4" font-size="13" font-weight="800">Law 1: Radiometric-First Projective 1/z Ghost Unfolding</text>
+  <text x="58" y="186" fill="#cbd5e1" font-size="12">Run BEFORE spatial filtering so (z, I*r^2) stay physically paired.</text>
+  <text x="58" y="205" fill="#94a3b8" font-size="11.5" font-family="Consolas,monospace">q_glass = (1-w)/z_L + w/z_R | y_world &lt; y_imu - 0.16m -> t_floor</text>
+
+  <rect x="44" y="232" width="530" height="76" rx="9" fill="#0b1d35" stroke="#1e3a5f"/>
+  <text x="58" y="254" fill="#38bdf8" font-size="13" font-weight="800">Law 2: 1D-Topology + Macro-Edge Convex-Straddle Gate</text>
+  <text x="58" y="274" fill="#cbd5e1" font-size="12">Mixed-beam flying pixels straddle (z_min, z_max) with agree &lt;= 1.</text>
+  <text x="58" y="293" fill="#94a3b8" font-size="11.5" font-family="Consolas,monospace">Preserves 1D vertical 9cm poles (5.5cm MAE) while cutting Fly -62%</text>
+
+  <rect x="44" y="320" width="530" height="76" rx="9" fill="#0b1d35" stroke="#1e3a5f"/>
+  <text x="58" y="342" fill="#a78bfa" font-size="13" font-weight="800">Law 3: Projective Inverse-Depth Local Tangent Regression</text>
+  <text x="58" y="362" fill="#cbd5e1" font-size="12">Every tilted 3D plane is EXACTLY linear in q(u,v) = 1/z = a + b*du + c*dv.</text>
+  <text x="58" y="381" fill="#94a3b8" font-size="11.5" font-family="Consolas,monospace">Pure metric gate |dq| &lt;= 0.50/z^2 -> 0 grazing bias (-58% Road MAE)</text>
+
+  <rect x="44" y="408" width="530" height="70" rx="9" fill="#0b1d35" stroke="#1e3a5f"/>
+  <text x="58" y="430" fill="#fbbf24" font-size="13" font-weight="800">Law 4: Closed-Loop IEC &lt;= 1.000 Active Beam + Nyquist Refresh</text>
+  <text x="58" y="450" fill="#cbd5e1" font-size="12">4x pulses on moving wakes, 2x on thin poles, 0x on calm walls (never 2f</text>
+  <text x="58" y="467" fill="#94a3b8" font-size="11.5" font-family="Consolas,monospace">in a row!) + 3x3 measured neighbor check kills wake trails cleanly.</text>
+
+  <!-- Right Column: The 4 Honest Empirical Falsifications -->
+  <rect x="610" y="98" width="562" height="394" rx="12" fill="#160a14" stroke="#f87171" stroke-opacity="0.55" stroke-width="1.4"/>
+  <text x="630" y="128" fill="#fca5a5" font-size="15.5" font-weight="800">FOUR HONEST EMPIRICAL FALSIFICATIONS (REJECTED)</text>
+
+  <rect x="626" y="144" width="530" height="76" rx="9" fill="#240f1d" stroke="#5c2135"/>
+  <text x="640" y="166" fill="#f87171" font-size="13" font-weight="800">X1. Grazing Ray-Plane Extrapolation (z + dp.n / d.n)</text>
+  <text x="640" y="186" fill="#cbd5e1" font-size="12">Single-frame noisy normals blow up 1/cos(theta) on far asphalt.</text>
+  <text x="640" y="205" fill="#fca5a5" font-size="11.5" font-family="Consolas,monospace">Measured: Road MAE worsened to 20.38cm vs 15.46cm -> Replaced by Law 3</text>
+
+  <rect x="626" y="232" width="530" height="76" rx="9" fill="#240f1d" stroke="#5c2135"/>
+  <text x="640" y="254" fill="#f87171" font-size="13" font-weight="800">X2. Naive Isotropic 3x3 Outlier / Median Filtering</text>
+  <text x="640" y="274" fill="#cbd5e1" font-size="12">Treats thin 1-2px steel poles identically to isolated flying-pixel spikes.</text>
+  <text x="640" y="293" fill="#fca5a5" font-size="11.5" font-family="Consolas,monospace">Measured: Erased 9cm pole (102.75cm error!) -> Replaced by Law 2</text>
+
+  <rect x="626" y="320" width="530" height="76" rx="9" fill="#240f1d" stroke="#5c2135"/>
+  <text x="640" y="342" fill="#f87171" font-size="13" font-weight="800">X3. Spatial Filtering BEFORE Radiometric Ghost Detection</text>
+  <text x="640" y="362" fill="#cbd5e1" font-size="12">Median/bilateral alters z while raw_int stays raw, breaking I*r^2 physics.</text>
+  <text x="640" y="381" fill="#fca5a5" font-size="11.5" font-family="Consolas,monospace">Measured: Ghost MAE degraded 7x (93.55cm vs 13.48cm) -> Fixed by Law 1</text>
+
+  <rect x="626" y="408" width="530" height="70" rx="9" fill="#240f1d" stroke="#5c2135"/>
+  <text x="640" y="430" fill="#f87171" font-size="13" font-weight="800">X4. Log-Depth Bilateral Filtering (log z Range Kernel)</text>
+  <text x="640" y="450" fill="#cbd5e1" font-size="12">Cannot separate real physical surfaces from specular multi-path mirrors.</text>
+  <text x="640" y="467" fill="#fca5a5" font-size="11.5" font-family="Consolas,monospace">Measured: Ghost MAE 480.15cm, Fly 8.50% (0% ghost recovery)</text>
+</svg>

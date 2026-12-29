@@ -1,0 +1,76 @@
+#version 460
+// ============================================================================
+// GhostZero v1.0.0 - Drop-In Vulkan / ROS 2 / Gazebo / Godot 4 GLSL Compute
+// Exact Metric Projective Inverse-Depth Local Tangent Regression (EM-WLTR)
+//   Every 3D plane (tilted grazing road, ramp, wall, glass door) is EXACTLY
+//   affine linear in inverse depth: q(u, v) = 1/z(u, v) = a + b*u + c*v.
+// Zero neural weights. Zero normal division blowup. Zero flying-pixel bleed.
+// ============================================================================
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform GhostZeroUniforms {
+    uvec4 dims_step; // x=width, y=height, z=tap_stride, w=reserved
+    vec4  params;    // x=sigma_metric_m (0.24), y=hard_cutoff_m (0.50), z=ridge (0.01), w=0
+} u;
+
+layout(set = 0, binding = 1, std430) readonly  buffer InDepthBuf  { vec4 in_depth[]; };  // .x = depth_m
+layout(set = 0, binding = 2, std430) writeonly buffer OutDepthBuf { vec4 out_depth[]; }; // .x = filtered_m
+
+vec2 solve_3x3_a0(float a00, float a01, float a02, float a11, float a12, float a22, float b0, float b1, float b2) {
+    float det = a00 * (a11 * a22 - a12 * a12) - a01 * (a01 * a22 - a12 * a02) + a02 * (a01 * a12 - a11 * a02);
+    if (abs(det) < 1e-8) return vec2(b0 / max(1e-8, a00), 0.0);
+    float num0 = b0 * (a11 * a22 - a12 * a12) - a01 * (b1 * a22 - a12 * b2) + a02 * (b1 * a12 - a11 * b2);
+    return vec2(num0 / det, 1.0);
+}
+
+void main() {
+    uvec2 gid = gl_GlobalInvocationID.xy;
+    uint W = u.dims_step.x;
+    uint H = u.dims_step.y;
+    if (gid.x >= W || gid.y >= H) return;
+
+    uint idx = gid.y * W + gid.x;
+    vec4 src = in_depth[idx];
+    float zc = max(0.15, src.x);
+    float qc = 1.0 / zc;
+    float sig_q = u.params.x / (zc * zc);
+    float hard_q = u.params.y / (zc * zc);
+    float inv_sig2 = 1.0 / max(1e-10, sig_q * sig_q);
+    int st = int(max(1u, u.dims_step.z));
+
+    float a00 = 0.0, a01 = 0.0, a02 = 0.0, a11 = 0.0, a12 = 0.0, a22 = 0.0;
+    float b0 = 0.0, b1 = 0.0, b2 = 0.0;
+    uint cnt = 0u;
+
+    for (int dy = -2; dy <= 2; ++dy) {
+        int yy = clamp(int(gid.y) + dy * st, 0, int(H) - 1);
+        float fy = float(dy);
+        for (int dx = -2; dx <= 2; ++dx) {
+            int xx = clamp(int(gid.x) + dx * st, 0, int(W) - 1);
+            float zn = max(0.15, in_depth[uint(yy) * W + uint(xx)].x);
+            float qn = 1.0 / zn;
+            float dq = abs(qn - qc);
+            if (dq > hard_q) continue;
+            float fx = float(dx);
+            float w = exp(-(fx * fx + fy * fy) * (1.0 / 5.5) - dq * dq * inv_sig2);
+            a00 += w; a01 += w * fx; a02 += w * fy;
+            a11 += w * fx * fx; a12 += w * fx * fy; a22 += w * fy * fy;
+            b0 += w * qn; b1 += w * fx * qn; b2 += w * fy * qn;
+            cnt++;
+        }
+    }
+
+    float final_z = zc;
+    if (cnt >= 5u) {
+        vec2 sol = solve_3x3_a0(a00, a01, a02, a11 + u.params.z, a12, a22 + u.params.z, b0, b1, b2);
+        if (sol.y > 0.5 && sol.x > 0.03 && abs(sol.x - qc) < hard_q) {
+            final_z = 1.0 / sol.x;
+        } else {
+            final_z = 1.0 / max(0.03, b0 / max(1e-8, a00));
+        }
+    } else if (a00 > 1e-6) {
+        final_z = 1.0 / max(0.03, b0 / max(1e-8, a00));
+    }
+
+    out_depth[idx] = vec4(final_z, src.yzw);
+}

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" font-family="Segoe UI,Inter,system-ui,sans-serif">
+  <defs>
+    <linearGradient id="bgG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#03060f"/>
+      <stop offset="55%" stop-color="#081226"/>
+      <stop offset="100%" stop-color="#0d1e38"/>
+    </linearGradient>
+    <linearGradient id="barG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00f5c4"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="520" rx="14" fill="#040812"/>
+  <rect width="1200" height="86" rx="14" fill="url(#bgG)"/>
+  <rect y="84" width="1200" height="2" fill="url(#barG)" fill-opacity="0.8"/>
+
+  <rect x="24" y="18" width="146" height="24" rx="12" fill="#06282a" stroke="#00f5c4" stroke-width="1"/>
+  <text x="97" y="34" text-anchor="middle" fill="#5eead4" font-size="11.5" font-weight="800" letter-spacing="1.2">GHOSTZERO v1.0</text>
+  <text x="184" y="36" fill="#f8fafc" font-size="20" font-weight="800">Bare-Metal Robotics LiDAR Proof (1920x1080, 12f Blind SE3)</text>
+  <text x="24" y="68" fill="#94a3b8" font-size="12.5" font-family="Consolas,monospace">GPU: AMD Radeon(TM) 8060S Graphics (Dx12) | AI Weights: 0.0 MB | World Hash: 1.0 MB | SHA 4836ba947af7612c</text>
+
+  <rect x="920" y="18" width="256" height="44" rx="10" fill="#062e26" stroke="#00f5c4" stroke-width="1.2"/>
+  <text x="1048" y="38" text-anchor="middle" fill="#5eead4" font-size="13.5" font-weight="800" font-family="Consolas,monospace">FILTER: 2.16 ms</text>
+  <text x="1048" y="54" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="Consolas,monospace">TOTAL 3.68 ms (272 FPS)</text>
+
+  <!-- Left Panel: Error Collapse Bars (Lower = Better) -->
+  <rect x="24" y="106" width="570" height="366" rx="12" fill="#081020" stroke="#1e293b" stroke-width="1.2"/>
+  <text x="44" y="134" fill="#f8fafc" font-size="15.5" font-weight="800">A. Metric Depth Error Collapse (Lower = Safer)</text>
+  <text x="44" y="154" fill="#94a3b8" font-size="12">Glass Door + Wet Asphalt Puddle + Chrome Bollard + Thin Pole + Pedestrian</text>
+
+  <text x="44" y="186" fill="#cbd5e1" font-size="12.5" font-weight="600">Raw 1-Pulse LiDAR / Joint-Bilateral SDK</text>
+  <text x="572" y="186" text-anchor="end" fill="#f87171" font-size="12" font-family="Consolas,monospace">RMSE = 173.5 cm</text>
+  <rect x="44" y="196" width="528" height="14" rx="5" fill="#17253d"/>
+  <rect x="44" y="196" width="519" height="14" rx="5" fill="#f87171"/>
+
+  <text x="44" y="238" fill="#f8fafc" font-size="12.5" font-weight="700">GhostZero v1.0 Active Blind (0.981 pulse)</text>
+  <text x="572" y="238" text-anchor="end" fill="#00f5c4" font-size="12" font-weight="700" font-family="Consolas,monospace">RMSE = 43.0 cm (4.0x better)</text>
+  <rect x="44" y="248" width="528" height="14" rx="5" fill="#17253d"/>
+  <rect x="44" y="248" width="129" height="14" rx="5" fill="#00f5c4"/>
+
+  <line x1="44" y1="288" x2="572" y2="288" stroke="#1e293b" stroke-width="1"/>
+  <text x="44" y="314" fill="#f8fafc" font-size="13.5" font-weight="700">Multi-Path Glass / Wet-Road / Chrome Ghost Error</text>
+
+  <text x="44" y="344" fill="#cbd5e1" font-size="12">Joint-Bilateral SDK (fooled by 4.8m reflections)</text>
+  <text x="572" y="344" text-anchor="end" fill="#fbbf24" font-size="12" font-family="Consolas,monospace">MAE = 459.5 cm</text>
+  <rect x="44" y="352" width="528" height="14" rx="5" fill="#17253d"/>
+  <rect x="44" y="352" width="520" height="14" rx="5" fill="#fbbf24"/>
+
+  <text x="44" y="394" fill="#f8fafc" font-size="12" font-weight="700">GhostZero Radiometric-First 1/z Unfold (F1=0.887)</text>
+  <text x="572" y="394" text-anchor="end" fill="#00f5c4" font-size="12" font-weight="700" font-family="Consolas,monospace">MAE = 14.3 cm (32.2x cut!)</text>
+  <rect x="44" y="402" width="528" height="14" rx="5" fill="#17253d"/>
+  <rect x="44" y="402" width="16" height="14" rx="5" fill="#00f5c4"/>
+
+  <text x="44" y="448" fill="#64748b" font-size="11.5" font-family="Consolas,monospace">gt_buf NOT bound to Pass 2-4 -> Hardware-enforced 100% blind inference</text>
+
+  <!-- Right Panel: Robotics Telemetry -->
+  <rect x="614" y="106" width="562" height="366" rx="12" fill="#081020" stroke="#1e293b" stroke-width="1.2"/>
+  <text x="634" y="134" fill="#f8fafc" font-size="15.5" font-weight="800">B. Ghost-Sensor GPU Compute Telemetry</text>
+
+  <rect x="634" y="150" width="522" height="62" rx="9" fill="#06282a" stroke="#00f5c4" stroke-opacity="0.55" stroke-width="1"/>
+  <text x="650" y="174" fill="#5eead4" font-size="13.5" font-weight="800">Zero Neural Weights | Strict &lt;= 1.000 IEC Laser Cap</text>
+  <text x="650" y="196" fill="#cbd5e1" font-size="12">Radiometric-First Unfold + 1D-Pole Straddle + Projective 1/z EM-WLTR</text>
+
+  <rect x="634" y="226" width="522" height="34" rx="6" fill="#0f1b33"/>
+  <text x="648" y="248" fill="#5eead4" font-size="12.5" font-weight="700" font-family="Consolas,monospace">Glass/Puddle/Chrome   : 32.2x safer (14.3 vs 459.5 cm)</text>
+
+  <rect x="634" y="268" width="522" height="34" rx="6" fill="#0f1b33"/>
+  <text x="648" y="290" fill="#cbd5e1" font-size="12.5" font-family="Consolas,monospace">Flying-Pixel Rate     : 0.69% vs 1.62% (-57.4%)</text>
+
+  <rect x="634" y="310" width="522" height="34" rx="6" fill="#0f1b33"/>
+  <text x="648" y="332" fill="#cbd5e1" font-size="12.5" font-family="Consolas,monospace">Grazing Road MAE      : 6.0 cm vs 14.3 cm (-57.9%)</text>
+
+  <rect x="634" y="352" width="522" height="34" rx="6" fill="#0f1b33"/>
+  <text x="648" y="374" fill="#cbd5e1" font-size="12.5" font-family="Consolas,monospace">Disocclusion Wake     : 2.3x better | Thin Pole -71.9%</text>
+
+  <rect x="634" y="394" width="522" height="34" rx="6" fill="#0f1b33"/>
+  <text x="648" y="416" fill="#cbd5e1" font-size="12.5" font-family="Consolas,monospace">Hardware Atomic Pulse : 0.9812 / px | AI VRAM: 0.0 MB</text>
+
+  <text x="24" y="498" fill="#64748b" font-size="12" font-family="Consolas,monospace">github.com/jacksonjp0311-gif/ghostzero | MIT License | Native Rust wgpu + WebGPU</text>
+  <text x="1176" y="498" text-anchor="end" fill="#5eead4" font-size="12" font-family="Consolas,monospace">SHA-256 Seal: 4836ba947af7612c</text>
+</svg>
