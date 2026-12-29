@@ -51,6 +51,7 @@ pub struct FrameResult {
     pub depth_meta: Vec<[f32; 4]>,  // [final_z, hl, was_ghost, is_dyn]
     pub gt_meta: Vec<[f32; 4]>,     // [gt_z, gt_oid, gt_is_ghost, gt_nx]
     pub total_pulses: u32,
+    pub extra_rain_pulses: u32,
     pub disocc_px: u32,
     pub edge_px: u32,
     pub calm_px: u32,
@@ -348,6 +349,7 @@ impl GpuEngine {
         time_val: f32,
         p_skip: f32,
         view_mode: u32,
+        pass_flags: u32,
     ) -> FrameResult {
         let cur = (frame_idx & 1) as usize;
         let prv = 1 - cur;
@@ -367,7 +369,7 @@ impl GpuEngine {
             cam_pitch: 0.0,
             cam_dist: 0.0,
             split_x: 0.5,
-            pass_flags: 0,
+            pass_flags,
             pad0: 0,
             pad1: 0,
             pad2: 0,
@@ -405,7 +407,7 @@ impl GpuEngine {
             cp.dispatch_workgroups(wx, wy, 1);
         }
 
-        // Pass 0b: SE(3) + blind dynamic velocity forward splat (modes 3 & 4)
+        // Pass 0b: SE(3) + object-count-free multi-object wake splat (modes 3 & 4)
         if mode == 3 || mode == 4 {
             let bg0_sp = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("bg0_sp"),
@@ -415,7 +417,6 @@ impl GpuEngine {
                     wgpu::BindGroupEntry { binding: 1, resource: self.depth_meta[prv].as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: self.pred_z_u32.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 3, resource: self.old_dyn_mask.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 4, resource: self.scene_state.as_entire_binding() },
                 ],
             });
             let mut cp = enc.begin_compute_pass(&Default::default());
@@ -554,7 +555,6 @@ impl GpuEngine {
                     wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
                     wgpu::BindGroupEntry { binding: 1, resource: self.unfolded_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: self.depth_meta[prv].as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: self.scene_state.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 4, resource: self.temp_filt_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 5, resource: self.world_hash.as_entire_binding() },
                 ],
@@ -656,6 +656,7 @@ impl GpuEngine {
             depth_meta,
             gt_meta,
             total_pulses: st[0],
+            extra_rain_pulses: st[15],
             disocc_px: st[1],
             edge_px: st[2],
             calm_px: st[3],
@@ -665,6 +666,285 @@ impl GpuEngine {
         }
     }
 
+    /// Execute the exact full Pass 0..5 pipeline with zero 100 MB CPU image readbacks to measure
+    /// genuine steady-state on-GPU hardware TimestampQuery latency without PNG/CPU clock downclock.
+    pub fn render_frame_timed_only(
+        &self,
+        frame_idx: u32,
+        mode: u32,
+        time_val: f32,
+        p_skip: f32,
+        pass_flags: u32,
+    ) -> (f64, f64, u32, u32, u32, u32, u32) {
+        let cur = (frame_idx & 1) as usize;
+        let prv = 1 - cur;
+        let wx = self.width.div_ceil(8);
+        let wy = self.height.div_ceil(8);
+
+        let u = Uniforms {
+            width: self.width,
+            height: self.height,
+            frame_idx,
+            mode,
+            time_val,
+            dt_step: 1.0,
+            p_skip,
+            view_mode: 0,
+            cam_yaw: 0.0,
+            cam_pitch: 0.0,
+            cam_dist: 0.0,
+            split_x: 0.5,
+            pass_flags,
+            pad0: 0,
+            pad1: 0,
+            pad2: 0,
+        };
+        self.queue.write_buffer(&self.uni_buf, 0, bytemuck::bytes_of(&u));
+
+        let t_wall = Instant::now();
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ghostzero_timed_enc"),
+        });
+
+        let bg0_clr = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bg0_clr_t"),
+            layout: &self.p0_clear.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.pred_z_u32.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: self.old_dyn_mask.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.scene_state.as_entire_binding() },
+            ],
+        });
+        {
+            let ts = self.ts_query.as_ref().map(|qs| wgpu::ComputePassTimestampWrites {
+                query_set: qs,
+                beginning_of_pass_write_index: Some(0),
+                end_of_pass_write_index: None,
+            });
+            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("p0_clr_t"),
+                timestamp_writes: ts,
+            });
+            cp.set_pipeline(&self.p0_clear);
+            cp.set_bind_group(0, &bg0_clr, &[]);
+            cp.dispatch_workgroups(wx, wy, 1);
+        }
+
+        if mode == 3 || mode == 4 {
+            let bg0_sp = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg0_sp_t"),
+                layout: &self.p0_splat.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                    wgpu::BindGroupEntry { binding: 1, resource: self.depth_meta[prv].as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: self.pred_z_u32.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: self.old_dyn_mask.as_entire_binding() },
+                ],
+            });
+            let mut cp = enc.begin_compute_pass(&Default::default());
+            cp.set_pipeline(&self.p0_splat);
+            cp.set_bind_group(0, &bg0_sp, &[]);
+            cp.dispatch_workgroups(wx, wy, 1);
+        }
+
+        let bg0_bud = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bg0_bud_t"),
+            layout: &self.p0_budget.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.pred_z_u32.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: self.old_dyn_mask.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.scene_state.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: self.pulses_pred.as_entire_binding() },
+            ],
+        });
+        {
+            let mut cp = enc.begin_compute_pass(&Default::default());
+            cp.set_pipeline(&self.p0_budget);
+            cp.set_bind_group(0, &bg0_bud, &[]);
+            cp.dispatch_workgroups(wx, wy, 1);
+        }
+
+        let bg1_acq = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bg1_acq_t"),
+            layout: &self.p1_acquire.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                wgpu::BindGroupEntry { binding: 1, resource: self.pulses_pred.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: self.raw_sensor.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: self.gt_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.scene_state.as_entire_binding() },
+            ],
+        });
+        {
+            let ts = self.ts_query.as_ref().map(|qs| wgpu::ComputePassTimestampWrites {
+                query_set: qs,
+                beginning_of_pass_write_index: None,
+                end_of_pass_write_index: Some(1),
+            });
+            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("p1_acq_t"),
+                timestamp_writes: ts,
+            });
+            cp.set_pipeline(&self.p1_acquire);
+            cp.set_bind_group(0, &bg1_acq, &[]);
+            cp.dispatch_workgroups(wx, wy, 1);
+        }
+
+        if mode == 3 || mode == 4 {
+            let bg1_fin = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg1_fin_t"),
+                layout: &self.p1_finalize.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                    wgpu::BindGroupEntry { binding: 4, resource: self.scene_state.as_entire_binding() },
+                ],
+            });
+            {
+                let ts = self.ts_query.as_ref().map(|qs| wgpu::ComputePassTimestampWrites {
+                    query_set: qs,
+                    beginning_of_pass_write_index: Some(2),
+                    end_of_pass_write_index: None,
+                });
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("p1_fin_t"),
+                    timestamp_writes: ts,
+                });
+                cp.set_pipeline(&self.p1_finalize);
+                cp.set_bind_group(0, &bg1_fin, &[]);
+                cp.dispatch_workgroups(1, 1, 1);
+            }
+
+            let bg2_det = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg2_det_t"),
+                layout: &self.p2_detect.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                    wgpu::BindGroupEntry { binding: 1, resource: self.raw_sensor.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: self.pulses_pred.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: self.scene_state.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: self.ghost_cls.as_entire_binding() },
+                ],
+            });
+            {
+                let mut cp = enc.begin_compute_pass(&Default::default());
+                cp.set_pipeline(&self.p2_detect);
+                cp.set_bind_group(0, &bg2_det, &[]);
+                cp.dispatch_workgroups(wx, wy, 1);
+            }
+
+            let bg2_unf = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg2_unf_t"),
+                layout: &self.p2_unfold.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                    wgpu::BindGroupEntry { binding: 1, resource: self.raw_sensor.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: self.scene_state.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: self.ghost_cls.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 5, resource: self.unfolded_buf.as_entire_binding() },
+                ],
+            });
+            {
+                let mut cp = enc.begin_compute_pass(&Default::default());
+                cp.set_pipeline(&self.p2_unfold);
+                cp.set_bind_group(0, &bg2_unf, &[]);
+                cp.dispatch_workgroups(wx, wy, 1);
+            }
+
+            let bg3_dec = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg3_dec_t"),
+                layout: &self.p3_decay.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 5, resource: self.world_hash.as_entire_binding() },
+                ],
+            });
+            {
+                let mut cp = enc.begin_compute_pass(&Default::default());
+                cp.set_pipeline(&self.p3_decay);
+                cp.set_bind_group(0, &bg3_dec, &[]);
+                cp.dispatch_workgroups((HASH_SIZE as u32) / 64, 1, 1);
+            }
+
+            let bg3_tmp = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg3_tmp_t"),
+                layout: &self.p3_temporal.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                    wgpu::BindGroupEntry { binding: 1, resource: self.unfolded_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: self.depth_meta[prv].as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: self.temp_filt_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 5, resource: self.world_hash.as_entire_binding() },
+                ],
+            });
+            {
+                let mut cp = enc.begin_compute_pass(&Default::default());
+                cp.set_pipeline(&self.p3_temporal);
+                cp.set_bind_group(0, &bg3_tmp, &[]);
+                cp.dispatch_workgroups(wx, wy, 1);
+            }
+        }
+
+        let bg4 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bg4_t"),
+            layout: &self.p4_wltr.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.uni_binding(0) },
+                wgpu::BindGroupEntry { binding: 1, resource: self.temp_filt_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: self.raw_sensor.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: self.depth_meta[prv].as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.depth_meta[cur].as_entire_binding() },
+            ],
+        });
+        {
+            let ts = if mode == 3 || mode == 4 {
+                self.ts_query.as_ref().map(|qs| wgpu::ComputePassTimestampWrites {
+                    query_set: qs,
+                    beginning_of_pass_write_index: None,
+                    end_of_pass_write_index: Some(3),
+                })
+            } else {
+                self.ts_query.as_ref().map(|qs| wgpu::ComputePassTimestampWrites {
+                    query_set: qs,
+                    beginning_of_pass_write_index: Some(2),
+                    end_of_pass_write_index: Some(3),
+                })
+            };
+            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("p4_wltr_t"),
+                timestamp_writes: ts,
+            });
+            cp.set_pipeline(&self.p4_wltr);
+            cp.set_bind_group(0, &bg4, &[]);
+            cp.dispatch_workgroups(wx, wy, 1);
+        }
+
+        if let (Some(qs), Some(res), Some(rb)) = (&self.ts_query, &self.ts_resolve, &self.ts_readback) {
+            enc.resolve_query_set(qs, 0..4, res, 0);
+            enc.copy_buffer_to_buffer(res, 0, rb, 0, 32);
+        }
+        enc.copy_buffer_to_buffer(&self.scene_state, 0, &self.rb_state, 0, STATE_BYTES);
+
+        self.queue.submit(Some(enc.finish()));
+        self.device.poll(wgpu::Maintain::Wait);
+        let wall_ms = t_wall.elapsed().as_secs_f64() * 1000.0;
+
+        let (sensor_ms, ghostzero_ms) = if let Some(rb) = &self.ts_readback {
+            let b = self.readback_bytes(rb);
+            let ts: &[u64] = bytemuck::cast_slice(&b[..32]);
+            let p_ms = (self.timestamp_period_ns as f64) * 1e-6;
+            let s_ms = if ts[1] > ts[0] { (ts[1] - ts[0]) as f64 * p_ms } else { wall_ms * 0.4 };
+            let g_ms = if ts[3] > ts[2] { (ts[3] - ts[2]) as f64 * p_ms } else { (wall_ms * 0.6).max(0.01) };
+            (s_ms, g_ms)
+        } else {
+            (wall_ms * 0.4, (wall_ms * 0.6).max(0.01))
+        };
+
+        let st_b = self.readback_bytes(&self.rb_state);
+        let st: &[u32] = bytemuck::cast_slice(&st_b);
+        (sensor_ms, ghostzero_ms, st[0], st[15], st[1], st[2], st[3])
+    }
+
     /// Run Pass 5 (visualizer) ONLY on the already-computed frame buffers with ZERO temporal state mutation!
     pub fn render_view_only(
         &self,
@@ -672,6 +952,7 @@ impl GpuEngine {
         mode: u32,
         time_val: f32,
         view_mode: u32,
+        pass_flags: u32,
     ) -> Vec<[f32; 4]> {
         let cur = (frame_idx & 1) as usize;
         let wx = self.width.div_ceil(8);
@@ -689,7 +970,7 @@ impl GpuEngine {
             cam_pitch: 0.0,
             cam_dist: 0.0,
             split_x: 0.5,
-            pass_flags: 0,
+            pass_flags,
             pad0: 0,
             pad1: 0,
             pad2: 0,

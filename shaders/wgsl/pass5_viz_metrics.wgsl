@@ -45,14 +45,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else if (u.view_mode == 2u) {
         // Active Solid-State LiDAR Beam Steering Heatmap
         let np = pp.x;
+        let is_wake = (u32(round(pp.w)) & 4u) != 0u;
         if (np < 0.5) {
             col = mix(col * 0.25, vec3<f32>(0.05, 0.09, 0.24), 0.78);
         } else if (np < 1.5) {
             col = mix(col * 0.45, vec3<f32>(0.05, 0.38, 0.48), 0.50);
-        } else if (np < 3.0) {
-            col = mix(col * 0.55, vec3<f32>(0.22, 0.78, 0.98), 0.72);
+        } else if (is_wake || np >= 2.5) {
+            col = mix(col * 0.55, vec3<f32>(1.0, 0.78, 0.12), 0.86);
         } else {
-            col = mix(col * 0.55, vec3<f32>(1.0, 0.78, 0.12), 0.88);
+            col = mix(col * 0.55, vec3<f32>(0.22, 0.78, 0.98), 0.72);
         }
     } else if (u.view_mode == 3u) {
         // Ghost-Sensor Unfolded Barrier Overlay (Cyan = Unfolded Ghost Surface | Violet = Blind-Tracked Dynamic Obstacle)

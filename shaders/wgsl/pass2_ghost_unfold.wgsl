@@ -1,15 +1,15 @@
 // ============================================================================
-// Pass 2: Radiometric-First 100% Blind Multi-Path Ghost Detector & 2D
-//         Projective Inverse-Depth (1/z) Surface Unfolding!
-// Strictly 4 storage buffers! gt_buf is NEVER bound -> 100% zero-oracle proof!
+// Pass 2 (v2.0): Radiometric-First 100% Blind Multi-Path Ghost Detector
+//   + 2D Coplanar Frame 1/z Unfolding + Law 7 Sparse 4D Radar Frameless Glass!
+// Strictly <= 5 storage buffers! gt_buf is NEVER bound -> 100% zero-oracle!
 // ============================================================================
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> raw_sensor: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read> pulses_pred: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> scene_state: array<u32>;
-@group(0) @binding(4) var<storage, read_write> ghost_cls: array<vec4<f32>>; // (temp_z, ghost_kind, is_dyn, norm_refl)
-@group(0) @binding(5) var<storage, read_write> unfolded_buf: array<vec4<f32>>; // (unfolded_z, was_ghost, is_dyn, orig_raw_z)
+@group(0) @binding(4) var<storage, read_write> ghost_cls: array<vec4<f32>>;    // (temp_z, ghost_kind, rain_cand, norm_refl)
+@group(0) @binding(5) var<storage, read_write> unfolded_buf: array<vec4<f32>>; // (unfolded_z, was_ghost, rain_cand, filled_z)
 
 fn est_local_normal(x: u32, y: u32, zc: f32, cb: CamBasis) -> vec3<f32> {
     let st = max(1u, u.width / 320u);
@@ -48,7 +48,7 @@ fn est_local_normal(x: u32, y: u32, zc: f32, cb: CamBasis) -> vec3<f32> {
     return n;
 }
 
-// Entry 2a: Classify ghost pixels purely from raw_sensor (z, inten, dual-echo) + blind y_ground + 2D coplanar static frame!
+// Entry 2a: Classify ghost pixels purely from raw_sensor + blind y_ground + sparse 4D radar plane!
 @compute @workgroup_size(8, 8, 1)
 fn main_detect(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.width || gid.y >= u.height) {
@@ -61,147 +61,140 @@ fn main_detect(@builtin(global_invocation_id) gid: vec3<u32>) {
     let raw_int = rs.y;
     let has_dual = rs.w > 0.5;
     let pred_z = pp.y;
-    let pred_ghost = (u32(round(pp.w)) & 1u) != 0u;
 
     let temp_z = select(select(max(0.2, pred_z), 10.0, pred_z > 25.0), raw_z, raw_z > 0.0);
-    let cb = get_rover_camera(u.time_val, u.cam_yaw, u.cam_pitch, u.cam_dist);
-    let rd = ray_dir_for_pixel(gid.x, gid.y, u.width, u.height, cb);
-    let wp = cb.pos + temp_z * rd;
 
-    let y_ground = f32(scene_state[12]) / DYN_SCALE - DYN_BIAS;
-    let dyn_cnt = scene_state[9];
-    let dyn_cx = f32(scene_state[7]) / DYN_SCALE - DYN_BIAS;
-    let dyn_cz = f32(scene_state[8]) / DYN_SCALE - DYN_BIAS;
-    let dyn_cy = f32(scene_state[14]) / DYN_SCALE - DYN_BIAS;
-
-    // Fast-path for 0-pulse calm skipped static pixels (verified non-ghost & non-dyn in Pass 0!)
+    // Fast-path for 0-pulse calm skipped static pixels!
     if (raw_z < 0.0) {
         ghost_cls[idx] = vec4<f32>(temp_z, 0.0, 0.0, 0.50);
         return;
     }
 
+    let cb = get_rover_camera(u.time_val, u.cam_yaw, u.cam_pitch, u.cam_dist);
+    let rd = ray_dir_for_pixel(gid.x, gid.y, u.width, u.height, cb);
+    let wp = cb.pos + temp_z * rd;
+    let y_ground = f32(scene_state[12]) / DYN_SCALE - DYN_BIAS;
     let norm_refl = raw_int * temp_z * temp_z;
-    // Full-body blind dynamic mask covering feet to head, strictly bounded below ceiling (zero ceiling leak!)
-    let is_dyn = (dyn_cnt >= 4u)
-        && (norm_refl > 0.14)
-        && (wp.y > y_ground - 0.04)
-        && (abs(wp.y - dyn_cy) < 1.30)
-        && ((wp.x - dyn_cx) * (wp.x - dyn_cx) + (wp.z - dyn_cz) * (wp.z - dyn_cz) < 0.56 * 0.56);
+
+    // Law 6: 0D close-range raindrop backscatter candidate (ultra-low I*r^2 & floating above ground!)
+    let is_rain_cand = ((u.pass_flags & 1u) != 0u) && (norm_refl < 0.055) && (temp_z < 3.9) && (wp.y > y_ground + 0.02);
+    if (is_rain_cand) {
+        ghost_cls[idx] = vec4<f32>(temp_z, 0.0, 1.0, norm_refl);
+        return;
+    }
 
     var gkind: f32 = 0.0;
+    let t_fl_est = select(999.0, (y_ground - cb.pos.y) / rd.y, rd.y < -0.05);
 
-    if (!is_dyn) {
-        let t_fl_est = select(999.0, (y_ground - cb.pos.y) / rd.y, rd.y < -0.05);
-        if (wp.y < y_ground - 0.16 && norm_refl < 0.15 && t_fl_est > 0.2 && t_fl_est < 14.0) {
-            // Law 1A: Wet-floor specular pit violating IMU ground plane (Stokes closure!)
-            gkind = 1.0;
-        } else if (has_dual) {
-            // Law 1B: Direct dual-echo glass glint!
-            gkind = 2.0;
-        } else if (norm_refl < 0.135) {
-            // Law 1C: Resolution-invariant 2D static coplanar frame check (Horizontal OR Vertical!)
+    if (wp.y < y_ground - 0.16 && norm_refl < 0.15 && temp_z > t_fl_est + 0.35 && t_fl_est > 0.2 && t_fl_est < 14.0) {
+        // Law 1A: Wet-floor specular pit violating IMU ground plane (Stokes closure!)
+        gkind = 1.0;
+    } else if (has_dual) {
+        // Law 1B: Direct dual-echo glass glint!
+        gkind = 2.0;
+    } else if (norm_refl < 0.135) {
+        // Law 7: Check Sparse 4D Radar Projective 1/z Frameless-Glass Plane FIRST (O(1)!)
+        let has_rad_plane = scene_state[60] != 0u;
+        if (has_rad_plane && (u.pass_flags & 2u) != 0u) {
+            let a0 = f32(scene_state[57]) / RAD_COEF_SCALE - RAD_COEF_BIAS;
+            let a1 = f32(scene_state[58]) / RAD_COEF_SCALE - RAD_COEF_BIAS;
+            let a2 = f32(scene_state[59]) / RAD_COEF_SCALE - RAD_COEF_BIAS;
+            let un = f32(gid.x) / f32(u.width);
+            let vn = f32(gid.y) / f32(u.height);
+            let q_pl = a0 + a1 * un + a2 * vn;
+            if (q_pl > 0.05 && q_pl < 1.5) {
+                let z_pl = 1.0 / q_pl;
+                if (temp_z > z_pl + 0.30 && z_pl > 1.0 && z_pl < 14.0 && wp.y > y_ground - 0.05) {
+                    gkind = 4.0;
+                }
+            }
+        }
+
+        // Law 1C: Framed glass & curved chrome bollard fallback
+        if (gkind < 0.5) {
             let step_px = max(1u, u.width / 160u);
             var zt: f32 = -1.0; var zb: f32 = -1.0;
             var pt = vec3<f32>(0.0); var pb = vec3<f32>(0.0);
             var nt = vec3<f32>(0.0); var nb = vec3<f32>(0.0);
-            for (var k: u32 = 1u; k <= 40u; k = k + 1u) {
+            for (var k: u32 = 1u; k <= 36u; k = k + 1u) {
                 let d = k * step_px;
                 if (gid.y >= d) {
                     let yy = gid.y - d;
                     let ii = yy * u.width + gid.x;
                     let rs2 = raw_sensor[ii];
                     let pp2 = pulses_pred[ii];
-                    let skipped_static = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
-                    let rz2 = select(rs2.x, pp2.y, skipped_static);
-                    let ok_anchor = skipped_static || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16);
-                    if (ok_anchor) {
-                        let p2 = cb.pos + rz2 * ray_dir_for_pixel(gid.x, yy, u.width, u.height, cb);
-                        let d2 = (dyn_cnt >= 4u) && (abs(p2.y - dyn_cy) < 1.15) && ((p2.x - dyn_cx) * (p2.x - dyn_cx) + (p2.z - dyn_cz) * (p2.z - dyn_cz) < 0.50 * 0.50);
-                        if (!d2) {
-                            zt = rz2; pt = p2; nt = est_local_normal(gid.x, yy, rz2, cb); break;
-                        }
+                    let sk = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
+                    let rz2 = select(rs2.x, pp2.y, sk);
+                    if (sk || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16)) {
+                        zt = rz2; pt = cb.pos + rz2 * ray_dir_for_pixel(gid.x, yy, u.width, u.height, cb);
+                        nt = est_local_normal(gid.x, yy, rz2, cb); break;
                     }
                 }
             }
-            for (var k: u32 = 1u; k <= 40u; k = k + 1u) {
+            for (var k: u32 = 1u; k <= 36u; k = k + 1u) {
                 let d = k * step_px;
                 if (gid.y + d < u.height) {
                     let yy = gid.y + d;
                     let ii = yy * u.width + gid.x;
                     let rs2 = raw_sensor[ii];
                     let pp2 = pulses_pred[ii];
-                    let skipped_static = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
-                    let rz2 = select(rs2.x, pp2.y, skipped_static);
-                    let ok_anchor = skipped_static || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16);
-                    if (ok_anchor) {
-                        let p2 = cb.pos + rz2 * ray_dir_for_pixel(gid.x, yy, u.width, u.height, cb);
-                        let d2 = (dyn_cnt >= 4u) && (abs(p2.y - dyn_cy) < 1.15) && ((p2.x - dyn_cx) * (p2.x - dyn_cx) + (p2.z - dyn_cz) * (p2.z - dyn_cz) < 0.50 * 0.50);
-                        if (!d2) {
-                            zb = rz2; pb = p2; nb = est_local_normal(gid.x, yy, rz2, cb); break;
-                        }
+                    let sk = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
+                    let rz2 = select(rs2.x, pp2.y, sk);
+                    if (sk || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16)) {
+                        zb = rz2; pb = cb.pos + rz2 * ray_dir_for_pixel(gid.x, yy, u.width, u.height, cb);
+                        nb = est_local_normal(gid.x, yy, rz2, cb); break;
                     }
                 }
             }
-
             var zl: f32 = -1.0; var zr: f32 = -1.0;
             var pl = vec3<f32>(0.0); var pr = vec3<f32>(0.0);
             var nl = vec3<f32>(0.0); var nr = vec3<f32>(0.0);
-            for (var k: u32 = 1u; k <= 36u; k = k + 1u) {
+            for (var k: u32 = 1u; k <= 32u; k = k + 1u) {
                 let d = k * step_px;
                 if (gid.x >= d) {
                     let xx = gid.x - d;
                     let ii = gid.y * u.width + xx;
                     let rs2 = raw_sensor[ii];
                     let pp2 = pulses_pred[ii];
-                    let skipped_static = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
-                    let rz2 = select(rs2.x, pp2.y, skipped_static);
-                    let ok_anchor = skipped_static || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16);
-                    if (ok_anchor) {
-                        let p2 = cb.pos + rz2 * ray_dir_for_pixel(xx, gid.y, u.width, u.height, cb);
-                        let d2 = (dyn_cnt >= 4u) && (abs(p2.y - dyn_cy) < 1.15) && ((p2.x - dyn_cx) * (p2.x - dyn_cx) + (p2.z - dyn_cz) * (p2.z - dyn_cz) < 0.50 * 0.50);
-                        if (!d2) {
-                            zl = rz2; pl = p2; nl = est_local_normal(xx, gid.y, rz2, cb); break;
-                        }
+                    let sk = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
+                    let rz2 = select(rs2.x, pp2.y, sk);
+                    if (sk || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16)) {
+                        zl = rz2; pl = cb.pos + rz2 * ray_dir_for_pixel(xx, gid.y, u.width, u.height, cb);
+                        nl = est_local_normal(xx, gid.y, rz2, cb); break;
                     }
                 }
             }
-            for (var k: u32 = 1u; k <= 36u; k = k + 1u) {
+            for (var k: u32 = 1u; k <= 32u; k = k + 1u) {
                 let d = k * step_px;
                 if (gid.x + d < u.width) {
                     let xx = gid.x + d;
                     let ii = gid.y * u.width + xx;
                     let rs2 = raw_sensor[ii];
                     let pp2 = pulses_pred[ii];
-                    let skipped_static = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
-                    let rz2 = select(rs2.x, pp2.y, skipped_static);
-                    let ok_anchor = skipped_static || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16);
-                    if (ok_anchor) {
-                        let p2 = cb.pos + rz2 * ray_dir_for_pixel(xx, gid.y, u.width, u.height, cb);
-                        let d2 = (dyn_cnt >= 4u) && (abs(p2.y - dyn_cy) < 1.15) && ((p2.x - dyn_cx) * (p2.x - dyn_cx) + (p2.z - dyn_cz) * (p2.z - dyn_cz) < 0.50 * 0.50);
-                        if (!d2) {
-                            zr = rz2; pr = p2; nr = est_local_normal(xx, gid.y, rz2, cb); break;
-                        }
+                    let sk = (rs2.x < 0.0 && pp2.y > 0.2 && pp2.y < 25.0 && (u32(round(pp2.w)) & 3u) == 0u);
+                    let rz2 = select(rs2.x, pp2.y, sk);
+                    if (sk || (rs2.x > 0.2 && rs2.y * rs2.x * rs2.x > 0.16)) {
+                        zr = rz2; pr = cb.pos + rz2 * ray_dir_for_pixel(xx, gid.y, u.width, u.height, cb);
+                        nr = est_local_normal(xx, gid.y, rz2, cb); break;
                     }
                 }
             }
-
             let v_copl = (zt > 0.0 && zb > 0.0 && temp_z > max(zt, zb) + 0.45 && dot(nt, nb) > 0.78 && abs(dot(nt, pb - pt)) < 0.30);
             let h_copl = (zl > 0.0 && zr > 0.0 && temp_z > max(zl, zr) + 0.45 && dot(nl, nr) > 0.78 && abs(dot(nl, pr - pl)) < 0.30);
-
             if (v_copl || h_copl || (zt > 0.0 && zl > 0.0 && abs(zt - zl) < 0.60 && temp_z > max(zt, zl) + 0.45)) {
                 gkind = 2.0;
             } else if (temp_z > 18.0 || (zl > 0.0 && zr > 0.0 && temp_z > max(zl, zr) + 0.45) || (zt > 0.0 && temp_z > zt + 0.55 && wp.y < y_ground + 1.35)) {
                 gkind = 3.0;
-            } else if (wp.y < y_ground - 0.05) {
+            } else if (wp.y < y_ground - 0.05 && t_fl_est < 14.0) {
                 gkind = 1.0;
             }
         }
     }
 
-    ghost_cls[idx] = vec4<f32>(temp_z, gkind, select(0.0, 1.0, is_dyn), norm_refl);
+    ghost_cls[idx] = vec4<f32>(temp_z, gkind, 0.0, norm_refl);
 }
 
-// Entry 2b: Exact 2D Projective Inverse-Depth (1/z) Surface Unfolding!
+// Entry 2b: Exact 2D Projective Inverse-Depth (1/z) & Sparse 4D Radar Surface Unfolding!
 @compute @workgroup_size(8, 8, 1)
 fn main_unfold(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.width || gid.y >= u.height) {
@@ -211,11 +204,11 @@ fn main_unfold(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rs = raw_sensor[idx];
     let gc = ghost_cls[idx];
     let gk = u32(round(gc.y));
-    let is_dyn = gc.z;
+    let rain_cand = gc.z;
     var out_z = rs.x; // preserves -1.0 sentinel if skipped calm pixel!
 
     if (gk == 0u) {
-        unfolded_buf[idx] = vec4<f32>(out_z, 0.0, is_dyn, gc.x);
+        unfolded_buf[idx] = vec4<f32>(out_z, 0.0, rain_cand, gc.x);
         return;
     }
 
@@ -226,12 +219,23 @@ fn main_unfold(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     if (gk == 1u && rd.y < -1e-4) {
         let t_fl = (y_ground - cb.pos.y) / rd.y;
-        if (t_fl > 0.2 && t_fl < 20.0) {
+        if (t_fl > 0.2 && t_fl < 18.0) {
             out_z = t_fl;
+        }
+    } else if (gk == 4u) {
+        // Law 7: O(1) exact projective 1/z evaluation of sparse 4D radar frameless-glass plane!
+        let a0 = f32(scene_state[57]) / RAD_COEF_SCALE - RAD_COEF_BIAS;
+        let a1 = f32(scene_state[58]) / RAD_COEF_SCALE - RAD_COEF_BIAS;
+        let a2 = f32(scene_state[59]) / RAD_COEF_SCALE - RAD_COEF_BIAS;
+        let un = f32(gid.x) / f32(u.width);
+        let vn = f32(gid.y) / f32(u.height);
+        let q_pl = a0 + a1 * un + a2 * vn;
+        if (q_pl > 0.04) {
+            out_z = 1.0 / q_pl;
         }
     } else if (gk == 2u) {
         if (rs.w > 0.5 && rs.z > 0.2) {
-            out_z = rs.z; // exact primary dual-echo glass glint!
+            out_z = rs.z;
         } else {
             var zt: f32 = -1.0; var zb: f32 = -1.0; var dt_: u32 = 1u; var db_: u32 = 1u;
             for (var k: u32 = 1u; k <= 44u; k = k + 1u) {
@@ -263,7 +267,6 @@ fn main_unfold(@builtin(global_invocation_id) gid: vec3<u32>) {
                     if (g2.y < 0.5 && g2.z < 0.5 && g2.x > 0.2 && g2.w > 0.16) { zr = g2.x; dr_ = k; break; }
                 }
             }
-            // Exact Projective Inverse-Depth Spanning: 1/z is EXACTLY affine linear across any oblique 3D plane!
             if (zl > 0.0 && zr > 0.0 && abs(zl - zr) < 0.7) {
                 let w_r = f32(dl_) / f32(dl_ + dr_);
                 let q = (1.0 - w_r) * (1.0 / zl) + w_r * (1.0 / zr);
@@ -274,24 +277,20 @@ fn main_unfold(@builtin(global_invocation_id) gid: vec3<u32>) {
                 out_z = 1.0 / max(0.03, q);
             } else if (zl > 0.0 && zt > 0.0 && abs(zl - zt) < 0.7) {
                 out_z = 0.5 * (zl + zt);
-            } else if (zl > 0.0) {
-                out_z = zl;
-            } else if (zt > 0.0) {
-                out_z = zt;
-            }
+            } else if (zl > 0.0) { out_z = zl; }
+            else if (zt > 0.0) { out_z = zt; }
         }
     } else if (gk == 3u) {
-        // Fine-stride scan catches diffuse glints & curved-body boundary anchors cleanly (zero center slit!)
         let f_step = max(1u, u.width / 640u);
         var zl: f32 = -1.0; var zr: f32 = -1.0; var dl_: u32 = 1u; var dr_: u32 = 1u;
-        for (var k: u32 = 1u; k <= 44u; k = k + 1u) {
+        for (var k: u32 = 1u; k <= 26u; k = k + 1u) {
             let d = k * f_step;
             if (gid.x >= d) {
                 let g2 = ghost_cls[gid.y * u.width + (gid.x - d)];
                 if (g2.y < 0.5 && g2.z < 0.5 && g2.x > 0.2 && g2.x < gc.x - 0.35) { zl = g2.x; dl_ = k; break; }
             }
         }
-        for (var k: u32 = 1u; k <= 44u; k = k + 1u) {
+        for (var k: u32 = 1u; k <= 26u; k = k + 1u) {
             let d = k * f_step;
             if (gid.x + d < u.width) {
                 let g2 = ghost_cls[gid.y * u.width + (gid.x + d)];
@@ -310,12 +309,11 @@ fn main_unfold(@builtin(global_invocation_id) gid: vec3<u32>) {
             let w_r = f32(dl_) / f32(dl_ + dr_);
             let q = (1.0 - w_r) * (1.0 / zl) + w_r * (1.0 / zr);
             out_z = 1.0 / max(0.03, q);
-        } else if (zl > 0.0 && zr > 0.0) {
-            out_z = min(zl, zr);
-        } else if (zl > 0.0) { out_z = zl; }
+        } else if (zl > 0.0 && zr > 0.0) { out_z = min(zl, zr); }
+        else if (zl > 0.0) { out_z = zl; }
         else if (zr > 0.0) { out_z = zr; }
         else if (z_base > 0.0) { out_z = z_base; }
     }
 
-    unfolded_buf[idx] = vec4<f32>(out_z, 1.0, is_dyn, select(gc.x, out_z, out_z > 0.0));
+    unfolded_buf[idx] = vec4<f32>(out_z, 1.0, rain_cand, select(gc.x, out_z, out_z > 0.0));
 }

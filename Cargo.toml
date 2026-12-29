@@ -1,8 +1,8 @@
 [package]
 name = "ghostzero"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
-description = "Zero-neural-weight, vendor-free real-time GPU active solid-state LiDAR and RGB-D depth perception engine: collapses multi-path glass/wet-road ghosts, eliminates flying pixels, and steers laser pulses under a strict <= 1.000 IEC pulse cap."
+description = "Zero-neural-weight, vendor-free real-time GPU all-weather active solid-state LiDAR, sparse 4D radar glass-unfolding, and RGB-D robotics perception engine under a strict <= 1.000 IEC pulse cap."
 license = "MIT"
 repository = "https://github.com/jacksonjp0311-gif/ghostzero"
 

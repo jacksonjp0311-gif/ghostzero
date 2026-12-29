@@ -227,6 +227,114 @@ def detect_and_unfold_multipath_ghosts(
     return z_out.astype(np.float32), ghost_mask
 
 
+def unfold_frameless_glass_radar(
+    depth_m: np.ndarray,
+    intensity: Optional[np.ndarray],
+    radar_uvz: np.ndarray,
+    exclude_mask: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Law 7: Zero-Weight Sparse 4D mmWave Radar Projective 1/z Plane Anchoring.
+
+    Fits an exact 3-DOF projective inverse-depth plane q(u, v) = a0 + a1*u + a2*v via Huber IRLS
+    strictly over sparse radar hits that land on low-reflectance specular mismatches (z_lidar > z_radar + 0.55m),
+    unfolding frameless infinite glass walls across the entire FOV with 0.0 MB neural weights.
+    """
+    z = np.asarray(depth_m, dtype=np.float64)
+    h, w = z.shape
+    pts = np.asarray(radar_uvz, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[0] < 3 or pts.shape[1] < 3:
+        return z.astype(np.float32), np.zeros((h, w), dtype=bool)
+
+    valid = (z > 0.15) & (z < 60.0) & np.isfinite(z)
+    if intensity is not None:
+        inten = np.asarray(intensity, dtype=np.float64)
+        nr = inten * (z * z)
+        # Use 85th percentile diffuse reference so even a giant frameless glass wall filling >50% FOV is caught!
+        ref_nr = float(np.percentile(nr[valid], 85.0)) if np.any(valid) else 1.0
+        low_r = nr < 0.25 * max(ref_nr, 1e-6)
+    else:
+        low_r = np.ones((h, w), dtype=bool)
+
+    excl = np.zeros((h, w), dtype=bool) if exclude_mask is None else np.asarray(exclude_mask, dtype=bool)
+    us, vs, qs = [], [], []
+    for rx, ry, rz in pts[:, :3]:
+        ix, iy = int(round(rx)), int(round(ry))
+        if ix < 0 or ix >= w or iy < 0 or iy >= h or rz <= 0.25:
+            continue
+        y0, y1 = max(0, iy - 2), min(h, iy + 3)
+        x0, x1 = max(0, ix - 2), min(w, ix + 3)
+        sub_ok = (~excl[y0:y1, x0:x1]) & low_r[y0:y1, x0:x1] & (z[y0:y1, x0:x1] > rz + 0.55)
+        if float(np.mean(sub_ok)) >= 0.40:
+            us.append(rx / float(w))
+            vs.append(ry / float(h))
+            qs.append(1.0 / rz)
+
+    if len(us) < 3:
+        return z.astype(np.float32), np.zeros((h, w), dtype=bool)
+
+    U = np.array(us)
+    V = np.array(vs)
+    Q = np.array(qs)
+    X = np.stack([np.ones_like(U), U, V], axis=-1)
+    wt = np.ones_like(Q)
+    coef = np.zeros(3)
+    for _ in range(4):
+        WX = X * wt[:, None]
+        A = WX.T @ X + np.diag([1e-6, 1e-4, 1e-4])
+        coef = np.linalg.solve(A, WX.T @ Q)
+        wt = 1.0 / np.maximum(0.015, np.abs(X @ coef - Q))
+
+    uu_n, vv_n = np.meshgrid(np.arange(w, dtype=np.float64) / float(w), np.arange(h, dtype=np.float64) / float(h))
+    q_pl = coef[0] + coef[1] * uu_n + coef[2] * vv_n
+    z_pl = 1.0 / np.maximum(0.03, q_pl)
+    gl_mask = valid & (~excl) & low_r & (z > z_pl + 0.45) & (z_pl > 0.4) & (z_pl < 20.0)
+    z_out = np.where(gl_mask, z_pl, z)
+    return z_out.astype(np.float32), gl_mask
+
+
+def pierce_atmospheric_rain(
+    depth_m: np.ndarray,
+    intensity: Optional[np.ndarray] = None,
+    max_rain_range_m: float = 4.0,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Law 6: Radiometric-Topological 0D Rain / Fog Backscatter De-Scattering.
+
+    Rejects isolated close-range ultra-low-reflectance 0D droplets while keeping 1D continuous
+    vertical thin poles (vert_sup) 100% intact.
+    """
+    z = np.asarray(depth_m, dtype=np.float64)
+    h, w = z.shape
+    zp = np.pad(z, 1, mode="edge")
+    zc = zp[1:-1, 1:-1]
+    zu = zp[:-2, 1:-1]
+    zd = zp[2:, 1:-1]
+    vert_sup = (np.abs(zu - zc) < 0.50) | (np.abs(zd - zc) < 0.50)
+
+    nbrs = np.stack(
+        [
+            zp[:-2, :-2], zp[:-2, 1:-1], zp[:-2, 2:],
+            zp[1:-1, :-2],               zp[1:-1, 2:],
+            zp[2:, :-2],  zp[2:, 1:-1],  zp[2:, 2:],
+        ],
+        axis=0,
+    )
+    z_med = np.median(nbrs, axis=0)
+    agree = np.sum(np.abs(nbrs - zc[None, ...]) < 0.30, axis=0)
+
+    if intensity is not None:
+        inten = np.asarray(intensity, dtype=np.float64)
+        nr = inten * (zc * zc)
+        valid = (zc > 0.2) & np.isfinite(zc)
+        med_nr = float(np.median(nr[valid])) if np.any(valid) else 1.0
+        low_drop = nr < 0.12 * max(med_nr, 1e-6)
+    else:
+        low_drop = np.ones((h, w), dtype=bool)
+
+    rain_mask = low_drop & (zc < max_rain_range_m) & (agree <= 1) & (~vert_sup) & (zc < z_med - 0.35)
+    z_out = np.where(rain_mask, z_med, zc)
+    return z_out.astype(np.float32), rain_mask
+
+
 def straddle_flying_pixel_gate(
     depth_m: np.ndarray,
     ghost_mask: Optional[np.ndarray] = None,
@@ -444,6 +552,7 @@ class GhostZeroDepthFilter:
         intensity: Optional[np.ndarray] = None,
         pose_4x4: Optional[np.ndarray] = None,
         K: Optional[np.ndarray] = None,
+        radar_uvz: Optional[np.ndarray] = None,
     ) -> GhostZeroResult:
         z_raw = np.asarray(depth_m, dtype=np.float32)
         h, w = z_raw.shape
@@ -452,11 +561,21 @@ class GhostZeroDepthFilter:
         R_wc = None if pose_4x4 is None else np.asarray(pose_4x4[:3, :3], dtype=np.float64)
         t_wc = None if pose_4x4 is None else np.asarray(pose_4x4[:3, 3], dtype=np.float64)
 
+        # Law 6: 0D Radiometric-Topological Rain / Fog Backscatter De-Scattering
+        z_norain, rain_mask = pierce_atmospheric_rain(z_raw, intensity=intensity)
+
         # Law 1: Radiometric-First Ghost Detection & Projective 1/z Unfolding
-        y_ground = estimate_imu_ground_plane(z_raw, K, R_wc, t_wc)
+        y_ground = estimate_imu_ground_plane(z_norain, K, R_wc, t_wc)
         z_unfold, ghost_mask = detect_and_unfold_multipath_ghosts(
-            z_raw, intensity=intensity, K=K, R_world_cam=R_wc, cam_pos_world=t_wc, y_ground=y_ground
+            z_norain, intensity=intensity, K=K, R_world_cam=R_wc, cam_pos_world=t_wc, y_ground=y_ground
         )
+
+        # Law 7: Sparse 4D mmWave Radar Projective 1/z Frameless-Glass Unfolding (optional)
+        if radar_uvz is not None:
+            z_unfold, fglass_mask = unfold_frameless_glass_radar(
+                z_unfold, intensity=intensity, radar_uvz=radar_uvz, exclude_mask=ghost_mask
+            )
+            ghost_mask |= fglass_mask
 
         # Law 2: 1D-Pole-Safe Straddle Flying-Pixel Gate
         z_gate, flying_mask = straddle_flying_pixel_gate(z_unfold, ghost_mask=ghost_mask)
@@ -501,6 +620,7 @@ class GhostZeroDepthFilter:
         telemetry = {
             "y_ground_m": float(y_ground),
             "ghost_fraction": float(np.mean(ghost_mask)),
+            "rain_fraction": float(np.mean(rain_mask)),
             "flying_fraction": float(np.mean(flying_mask)),
             "mean_pulse_budget": float(np.mean(beam_priority)),
             "neural_weights_mb": 0.0,

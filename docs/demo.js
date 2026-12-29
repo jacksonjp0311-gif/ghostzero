@@ -7,13 +7,13 @@ const UNI_BYTES = 64;
 const UNI_STRIDE = 256;
 
 const VIEW_META = {
-  split_jb: { split: 1, refMode: 1, gzView: 0, left: "LEFT: Joint-Bilateral SDK (4.6m Ghost Holes)", right: "RIGHT: GhostZero v1.0 Active (<= 1.000 pulse)" },
-  split_raw: { split: 1, refMode: 0, gzView: 0, left: "LEFT: Raw 1-Pulse LiDAR (4.6m Multi-Path Ghosts)", right: "RIGHT: GhostZero v1.0 Active (<= 1.000 pulse)" },
-  full_gz: { split: 0, refMode: 1, gzView: 0, left: "", right: "GHOSTZERO v1.0 METRIC DEPTH (0.0 MB AI Weights)" },
-  shaded_3d: { split: 0, refMode: 1, gzView: 4, left: "", right: "SHADED 3D PHOSPHOR CONTOURS (Unfolded Glass + Puddle)" },
-  beam_map: { split: 0, refMode: 1, gzView: 2, left: "", right: "ACTIVE BEAM STEERING (Gold=4x Wake, Cyan=2x Pole, Dark=0x)" },
-  ghost_mask: { split: 0, refMode: 1, gzView: 3, left: "", right: "DETECTED GHOST-UNFOLD MASK (Cyan=Unfolded Specular)" },
-  err_map: { split: 1, refMode: 1, gzView: 1, left: "LEFT: Joint-Bilateral 1.5m Lethal Error", right: "RIGHT: GhostZero 1.5m Error (32x Ghost Cut)" },
+  split_jb: { split: 1, refMode: 1, gzView: 0, left: "LEFT: Joint-Bilateral SDK (Rain Snowstorm + Glass Holes)", right: "RIGHT: GhostZero v2.0 Active (<= 1.000 pulse)" },
+  split_raw: { split: 1, refMode: 0, gzView: 0, left: "LEFT: Raw 1-Pulse LiDAR (Heavy Rain + Frameless Glass)", right: "RIGHT: GhostZero v2.0 Active (<= 1.000 pulse)" },
+  full_gz: { split: 0, refMode: 1, gzView: 0, left: "", right: "GHOSTZERO v2.0 ALL-WEATHER DEPTH (0.0 MB AI Weights)" },
+  shaded_3d: { split: 0, refMode: 1, gzView: 4, left: "", right: "SHADED 3D PHOSPHOR (Cyan=Unfolded Glass/Puddle, Orange=2 Crossing Peds)" },
+  beam_map: { split: 0, refMode: 1, gzView: 2, left: "", right: "ACTIVE BEAM STEERING (Gold=2x Wake, Cyan=2x Pole, Dark=0x Calm Skip)" },
+  ghost_mask: { split: 0, refMode: 1, gzView: 3, left: "", right: "UNFOLDED BARRIER OVERLAY (Cyan=Glass/Puddle, Violet=Dynamic Wake)" },
+  err_map: { split: 1, refMode: 1, gzView: 1, left: "LEFT: Joint-Bilateral 1.5m Lethal Error (Rain + Glass)", right: "RIGHT: GhostZero v2.0 1.5m Error (31x Glass / 24x Rain Cut)" },
 };
 
 const canvas = document.getElementById("gpuCanvas");
@@ -27,23 +27,28 @@ const kvFrame = document.getElementById("kvFrame");
 const kvPulse = document.getElementById("kvPulse");
 const kvDisocc = document.getElementById("kvDisocc");
 const kvEdge = document.getElementById("kvEdge");
+const kvRain = document.getElementById("kvRain");
 const kvSkip = document.getElementById("kvSkip");
 const splitSlider = document.getElementById("splitSlider");
 const splitVal = document.getElementById("splitVal");
 const resSelect = document.getElementById("resSelect");
 const btnPlay = document.getElementById("btnPlay");
 const btnReset = document.getElementById("btnReset");
+const btnRain = document.getElementById("btnRain");
+const btnFglass = document.getElementById("btnFglass");
 const fallback = document.getElementById("fallback");
 const fallbackMsg = document.getElementById("fallbackMsg");
 
 window.__ghostzeroStatus = {
   ready: false,
   error: null,
+  version: "2.0.0",
   frameIdx: 0,
   width: 960,
   height: 540,
   fps: 0,
   meanPulses: 1.0,
+  passFlags: 3,
   viewKey: "split_jb",
   adapter: "init",
 };
@@ -81,7 +86,6 @@ async function main() {
   hudAdapter.textContent = `Live WebGPU: ${adapterLabel}`;
   window.__ghostzeroStatus.adapter = adapterLabel;
 
-  // Compile all 7 canonical WGSL modules asynchronously in parallel!
   const mkMod = (label, code) => device.createShaderModule({ label, code });
   const m0 = mkMod("pass0", GHOSTZERO_SHADERS.pass0);
   const m1 = mkMod("pass1", GHOSTZERO_SHADERS.pass1);
@@ -133,8 +137,11 @@ async function main() {
   let bufs = null;
   let frameIdx = 0;
   let simTime = 0.0;
-  let pSkip = 0.16;
+  let pSkip = 0.68;
   let playing = true;
+  let rainOn = true;
+  let fglassOn = true;
+  let passFlags = 3;
   let camYaw = 0.0;
   let camPitch = 0.0;
   let camDist = 0.0;
@@ -143,6 +150,7 @@ async function main() {
   let stateReadPending = false;
   let lastDisocc = 0;
   let lastEdge = 0;
+  let lastRain = 0;
   let lastPulses = 1.0;
 
   function destroyBufs() {
@@ -199,10 +207,10 @@ async function main() {
         })),
       });
 
-    // Pre-build ping-pong bind groups cleanly with exact per-entry-point binding subsets!
+    // Exact GhostZero v2.0 per-entry-point auto-layout bindings (<= 5 storage buffers/pass!)
     const bg0Clear = mkBg(p0Clear, [[0, uSlot(0)], [2, predZ], [3, oldDyn], [4, sceneState]]);
     const bg0Splat = [0, 1].map((prv) =>
-      mkBg(p0Splat, [[0, uSlot(0)], [1, depthMeta[prv]], [2, predZ], [3, oldDyn], [4, sceneState]])
+      mkBg(p0Splat, [[0, uSlot(0)], [1, depthMeta[prv]], [2, predZ], [3, oldDyn]])
     );
     const bg0Budget = mkBg(p0Budget, [[0, uSlot(0)], [2, predZ], [3, oldDyn], [4, sceneState], [5, pulsesPred]]);
     const bg1Acq = mkBg(p1Acquire, [[0, uSlot(0)], [1, pulsesPred], [2, rawSensor], [3, gtBuf], [4, sceneState]]);
@@ -211,7 +219,7 @@ async function main() {
     const bg2Unf = mkBg(p2Unfold, [[0, uSlot(0)], [1, rawSensor], [3, sceneState], [4, ghostCls], [5, unfolded]]);
     const bg3Dec = mkBg(p3Decay, [[5, worldHash]]);
     const bg3Tmp = [0, 1].map((prv) =>
-      mkBg(p3Temporal, [[0, uSlot(0)], [1, unfolded], [2, depthMeta[prv]], [3, sceneState], [4, tempFilt], [5, worldHash]])
+      mkBg(p3Temporal, [[0, uSlot(0)], [1, unfolded], [2, depthMeta[prv]], [4, tempFilt], [5, worldHash]])
     );
     const bg4Gz = [0, 1].map((cur) =>
       mkBg(p4Wltr, [[0, uSlot(0)], [1, tempFilt], [2, rawSensor], [3, depthMeta[1 - cur]], [4, depthMeta[cur]]])
@@ -232,7 +240,7 @@ async function main() {
     };
     frameIdx = 0;
     simTime = 0.0;
-    pSkip = 0.16;
+    pSkip = 0.68;
     stateReadPending = false;
   }
 
@@ -251,6 +259,7 @@ async function main() {
     dv.setFloat32(36, camPitch, true);
     dv.setFloat32(40, camDist, true);
     dv.setFloat32(44, splitX, true);
+    dv.setUint32(48, passFlags, true);
     device.queue.writeBuffer(bufs.uni, slot * UNI_STRIDE, ab);
   }
 
@@ -265,7 +274,24 @@ async function main() {
     tagRight.textContent = m.right;
   }
 
-  // UI listeners
+  function syncFlags() {
+    passFlags = (rainOn ? 1 : 0) | (fglassOn ? 2 : 0);
+    window.__ghostzeroStatus.passFlags = passFlags;
+    btnRain.classList.toggle("on", rainOn);
+    btnRain.textContent = rainOn ? "Heavy Rain: ON" : "Heavy Rain: OFF";
+    btnFglass.classList.toggle("on", fglassOn);
+    btnFglass.textContent = fglassOn ? "4D Radar Glass: ON" : "4D Radar Glass: OFF";
+  }
+
+  btnRain.addEventListener("click", () => {
+    rainOn = !rainOn;
+    syncFlags();
+  });
+  btnFglass.addEventListener("click", () => {
+    fglassOn = !fglassOn;
+    syncFlags();
+  });
+
   document.getElementById("viewBtns").addEventListener("click", (e) => {
     const btn = e.target.closest("button.mode-btn");
     if (!btn) return;
@@ -324,6 +350,7 @@ async function main() {
   }, { passive: false });
 
   allocBufs(960, 540);
+  syncFlags();
   updateTags();
   window.__ghostzeroStatus.ready = true;
 
@@ -417,17 +444,19 @@ async function main() {
         lastDisocc = arr[1];
         lastEdge = arr[2];
         const calm = arr[3];
+        lastRain = arr[15];
         sr.unmap();
         stateReadPending = false;
         lastPulses = totP / Math.max(1, pxTot);
         if (calm > 100) {
-          const extra = 3.0 * lastDisocc + 1.0 * lastEdge;
-          pSkip = Math.max(0.04, Math.min(0.55, (extra / calm) * 1.18));
+          const ff = (1.0 * lastDisocc + 1.0 * lastEdge + lastRain) / calm;
+          pSkip = Math.max(0.10, Math.min(0.95, 0.65 * (pSkip + 1.50 * (lastPulses - 0.945)) + 0.35 * (ff * 1.45)));
         }
         hudPulse.textContent = `${lastPulses.toFixed(4)} / px`;
         kvPulse.textContent = lastPulses.toFixed(4);
         kvDisocc.textContent = String(lastDisocc);
         kvEdge.textContent = String(lastEdge);
+        kvRain.textContent = String(lastRain);
         kvSkip.textContent = pSkip.toFixed(3);
         window.__ghostzeroStatus.meanPulses = Number(lastPulses.toFixed(4));
       }).catch(() => {

@@ -1,5 +1,5 @@
 // ============================================================================
-// GhostZero v1.0.0 - Shared Robotics LiDAR / ToF SE(3) & World-Hash Primitives
+// GhostZero v2.0.0 - Shared All-Weather Multi-Object LiDAR + Sparse 4D Radar
 // Zero neural weights (0.0 MB AI VRAM). 1.00 MB Dual-Counter 3D World Hash.
 // Shared identically by native Rust wgpu (DX12/Vulkan/Metal) & live WebGPU!
 // ============================================================================
@@ -14,10 +14,15 @@ const HASH_FP: f32 = 256.0;
 //  [0] total_pulses    [1] disocc_px     [2] edge_px        [3] calm_px
 //  [4] dyn_x_acc_u32   [5] dyn_z_acc_u32 [6] dyn_cnt        [7] prev_dyn_x_u32
 //  [8] prev_dyn_z_u32  [9] prev_dyn_cnt  [10] est_dvx_u32   [11] est_dvz_u32
-//  [12] y_ground_u32   [13] dyn_max_y_acc [14] dyn_max_y_latched [15] reserved
+//  [12] y_ground_u32   [13] dyn_y_acc    [14] dyn_cy_u32    [15] extra_rain_pulses
 //  [16..47] 32-bin IMU gravity-aligned ground-height histogram (y in [-1.2, +0.4], 5cm bins!)
+//  [48..56] Sparse 4D mmWave Radar 3x3 normal eq accumulators (S00, S01, S02, S11, S12, S22, B0, B1, B2)
+//  [57..60] Solved projective 1/z frameless-glass plane (a0_u, a1_u, a2_u, has_plane)
 const DYN_BIAS: f32 = 16.0;
 const DYN_SCALE: f32 = 1024.0;
+const RAD_SCALE: f32 = 4096.0;
+const RAD_COEF_BIAS: f32 = 4.0;
+const RAD_COEF_SCALE: f32 = 8192.0;
 
 struct Uniforms {
     width: u32,
@@ -32,7 +37,7 @@ struct Uniforms {
     cam_pitch: f32,
     cam_dist: f32,
     split_x: f32,
-    pass_flags: u32,
+    pass_flags: u32,  // bit0 (1u): Heavy Rain/Fog + Law 6 Piercing | bit1 (2u): Frameless Glass + Law 7 Radar
     pad0: u32,
     pad1: u32,
     pad2: u32,
@@ -80,7 +85,7 @@ fn get_rover_camera(t_val: f32, yaw_off: f32, pitch_off: f32, dist_off: f32) -> 
     var cb: CamBasis;
     let cx = 0.14 * sin(t_val * 0.28);
     let cy = 1.15;
-    let cz = 4.20 - 0.20 * t_val + dist_off;
+    let cz = 4.35 - 0.18 * t_val + dist_off;
     let yaw = 0.05 * sin(t_val * 0.22) + yaw_off;
     let pitch = clamp(-0.10 + pitch_off, -0.55, 0.35);
     cb.pos = vec3<f32>(cx, cy, cz);
@@ -113,24 +118,30 @@ fn project_to_pixel(p: vec3<f32>, cb: CamBasis, w: u32, h: u32) -> vec3<f32> {
     return vec3<f32>(u, vv, dist);
 }
 
-fn ped_center_sim(t_val: f32) -> vec2<f32> {
-    return vec2<f32>(-1.65 + 0.22 * t_val, -0.20);
+fn ped1_center_sim(t_val: f32) -> vec2<f32> {
+    return vec2<f32>(-1.55 + 0.21 * t_val, -0.25);
 }
 
-// Physically modeled autonomous robotics corridor with:
-//  - Tilted floor + wet specular asphalt puddle (oid 8 -> 4.8m multi-path phantom pit!)
-//  - Framed glass door partition (oid 9 -> multi-path through-glass echo!)
-//  - Curved chrome safety bollard (oid 10 -> curved specular ghost!)
-//  - Thin 9 cm steel safety pole (oid 6 -> bilateral/naive-filter hazard!)
-//  - Fast-moving pedestrian cylinder (oid 7 -> severe Frame-1 disocclusion wake!)
-fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_glass: bool) -> HitInfo {
+fn ped2_center_sim(t_val: f32) -> vec2<f32> {
+    // Second independent pedestrian crossing in the OPPOSITE direction!
+    return vec2<f32>(0.80 - 0.18 * t_val, -1.60);
+}
+
+// Physically modeled all-weather robotics corridor (v2.0):
+//  - Dry floor (oid 1) + wet specular asphalt puddle (oid 8 -> 4.8m multi-path pit!)
+//  - Frameless infinite tilted glass partition wall (oid 11 when pass_flags & 2u -> ZERO visible frame!)
+//    OR Framed glass partition door (oid 9 when (pass_flags & 2u) == 0u)
+//  - Curved chrome safety bollard (oid 10)
+//  - Thin 9 cm steel safety pole (oid 6)
+//  - TWO independent crossing pedestrians (oid 7 moving right, oid 12 moving left -> multi-object wakes!)
+fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_glass: bool, pass_flags: u32) -> HitInfo {
     var h: HitInfo;
     h.t = 30.0;
     h.oid = 0u;
     h.normal = vec3<f32>(0.0, 0.0, 1.0);
     h.is_spec = false;
 
-    // Floor y = 0.0 (wet puddle region x in [-1.05, 0.35], z in [-1.80, 0.85])
+    // Floor y = 0.0 (wet puddle x in [-1.15, 0.25], z in [-1.80, 0.85])
     if (abs(rd.y) > 1e-6) {
         let tt = (0.0 - ro.y) / rd.y;
         if (tt > 0.05 && tt < h.t) {
@@ -139,7 +150,7 @@ fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_gla
             if (hx >= -3.2 && hx <= 3.2 && hz >= -8.0 && hz <= 5.5) {
                 h.t = tt;
                 h.normal = vec3<f32>(0.0, 1.0, 0.0);
-                if (hx >= -1.05 && hx <= 0.35 && hz >= -1.80 && hz <= 0.85) {
+                if (hx >= -1.15 && hx <= 0.25 && hz >= -1.80 && hz <= 0.85) {
                     h.oid = 8u;
                     h.is_spec = true;
                 } else {
@@ -210,21 +221,41 @@ fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_gla
         }
     }
 
-    // Framed glass partition door at z = -3.6 (solid aluminum frame oid 4, specular glass pane oid 9)
-    if (!ignore_glass && abs(rd.z) > 1e-6) {
-        let tt = (-3.6 - ro.z) / rd.z;
-        if (tt > 0.05 && tt < h.t) {
-            let hx = ro.x + tt * rd.x;
-            let hy = ro.y + tt * rd.y;
-            if (hx >= 0.25 && hx <= 2.45 && hy >= 0.0 && hy <= 2.55) {
-                h.t = tt;
-                h.normal = vec3<f32>(0.0, 0.0, 1.0);
-                if (hx >= 0.55 && hx <= 2.15 && hy >= 0.15 && hy <= 2.28) {
-                    h.oid = 9u;
-                    h.is_spec = true;
-                } else {
-                    h.oid = 4u;
-                    h.is_spec = false;
+    // Glass partition: either FRAMELESS INFINITE TILTED GLASS WALL (bit 1) OR Framed Glass Door!
+    if (!ignore_glass) {
+        if ((pass_flags & 2u) != 0u) {
+            // Tilted frameless glass wall: -0.14*x + z = -3.35 -> extends edge-to-edge on right (x in [0.65, 3.2], y in [0.0, 3.2], NO FRAME!)
+            let gn = normalize(vec3<f32>(-0.14, 0.0, 1.0));
+            let gd = -3.35 / length(vec3<f32>(-0.14, 0.0, 1.0));
+            let denom = dot(rd, gn);
+            if (abs(denom) > 1e-6) {
+                let tt = (gd - dot(ro, gn)) / denom;
+                if (tt > 0.05 && tt < h.t) {
+                    let hx = ro.x + tt * rd.x;
+                    let hy = ro.y + tt * rd.y;
+                    if (hx >= 0.65 && hx <= 3.20 && hy >= 0.0 && hy <= 3.20) {
+                        h.t = tt;
+                        h.oid = 11u;
+                        h.normal = gn;
+                        h.is_spec = true;
+                    }
+                }
+            }
+        } else if (abs(rd.z) > 1e-6) {
+            let tt = (-3.6 - ro.z) / rd.z;
+            if (tt > 0.05 && tt < h.t) {
+                let hx = ro.x + tt * rd.x;
+                let hy = ro.y + tt * rd.y;
+                if (hx >= 0.25 && hx <= 2.45 && hy >= 0.0 && hy <= 2.55) {
+                    h.t = tt;
+                    h.normal = vec3<f32>(0.0, 0.0, 1.0);
+                    if (hx >= 0.55 && hx <= 2.15 && hy >= 0.15 && hy <= 2.28) {
+                        h.oid = 9u;
+                        h.is_spec = true;
+                    } else {
+                        h.oid = 4u;
+                        h.is_spec = false;
+                    }
                 }
             }
         }
@@ -232,9 +263,9 @@ fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_gla
 
     let a = rd.x * rd.x + rd.z * rd.z;
     if (a > 1e-8) {
-        // Thin 9 cm safety pole at (-0.95, -1.65), r = 0.045
+        // Thin 9 cm steel safety pole at (-1.05, -1.65), r = 0.045
         {
-            let ocx = ro.x - (-0.95);
+            let ocx = ro.x - (-1.05);
             let ocz = ro.z - (-1.65);
             let b = 2.0 * (ocx * rd.x + ocz * rd.z);
             let c = ocx * ocx + ocz * ocz - 0.045 * 0.045;
@@ -243,12 +274,12 @@ fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_gla
                 let tt = (-b - sqrt(disc)) / (2.0 * a);
                 if (tt > 0.05 && tt < h.t) {
                     let hy = ro.y + tt * rd.y;
-                    if (hy >= 0.0 && hy <= 1.90) {
+                    if (hy >= 0.0 && hy <= 1.92) {
                         h.t = tt;
                         h.oid = 6u;
                         let hx = ro.x + tt * rd.x;
                         let hz = ro.z + tt * rd.z;
-                        h.normal = normalize(vec3<f32>(hx + 0.95, 0.0, hz + 1.65));
+                        h.normal = normalize(vec3<f32>(hx + 1.05, 0.0, hz + 1.65));
                         h.is_spec = false;
                     }
                 }
@@ -276,13 +307,13 @@ fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_gla
                 }
             }
         }
-        // Fast-moving pedestrian cylinder (r = 0.28m, h = 1.75m)
+        // Pedestrian #1 moving RIGHT (r = 0.26m, h = 1.75m)
         {
-            let pc = ped_center_sim(t_val);
+            let pc = ped1_center_sim(t_val);
             let ocx = ro.x - pc.x;
             let ocz = ro.z - pc.y;
             let b = 2.0 * (ocx * rd.x + ocz * rd.z);
-            let c = ocx * ocx + ocz * ocz - 0.28 * 0.28;
+            let c = ocx * ocx + ocz * ocz - 0.26 * 0.26;
             let disc = b * b - 4.0 * a * c;
             if (disc >= 0.0) {
                 let tt = (-b - sqrt(disc)) / (2.0 * a);
@@ -291,6 +322,29 @@ fn intersect_robotics_world(ro: vec3<f32>, rd: vec3<f32>, t_val: f32, ignore_gla
                     if (hy >= 0.0 && hy <= 1.75) {
                         h.t = tt;
                         h.oid = 7u;
+                        let hx = ro.x + tt * rd.x;
+                        let hz = ro.z + tt * rd.z;
+                        h.normal = normalize(vec3<f32>(hx - pc.x, 0.0, hz - pc.y));
+                        h.is_spec = false;
+                    }
+                }
+            }
+        }
+        // Pedestrian #2 moving LEFT in the opposite direction (r = 0.24m, h = 1.70m)!
+        {
+            let pc = ped2_center_sim(t_val);
+            let ocx = ro.x - pc.x;
+            let ocz = ro.z - pc.y;
+            let b = 2.0 * (ocx * rd.x + ocz * rd.z);
+            let c = ocx * ocx + ocz * ocz - 0.24 * 0.24;
+            let disc = b * b - 4.0 * a * c;
+            if (disc >= 0.0) {
+                let tt = (-b - sqrt(disc)) / (2.0 * a);
+                if (tt > 0.05 && tt < h.t) {
+                    let hy = ro.y + tt * rd.y;
+                    if (hy >= 0.0 && hy <= 1.70) {
+                        h.t = tt;
+                        h.oid = 12u;
                         let hx = ro.x + tt * rd.x;
                         let hz = ro.z + tt * rd.z;
                         h.normal = normalize(vec3<f32>(hx - pc.x, 0.0, hz - pc.y));
@@ -320,10 +374,10 @@ fn world_hash_idx(p: vec3<f32>, n: vec3<f32>) -> u32 {
 }
 
 // Pack (depth_m [0..30m] in top 16 bits, flags+hl in bottom 16 bits) for lock-free atomicMin z-buffering!
-fn pack_pred_z(z: f32, hl: f32, was_ghost: u32, is_dyn: u32) -> u32 {
+fn pack_pred_z(z: f32, hl: f32, was_ghost: u32, is_innov: u32) -> u32 {
     let zq = u32(clamp(z * 1024.0, 0.0, 65535.0));
     let hq = u32(clamp(hl, 0.0, 63.0));
-    return (zq << 16u) | (hq << 2u) | ((was_ghost & 1u) << 1u) | (is_dyn & 1u);
+    return (zq << 16u) | (hq << 2u) | ((was_ghost & 1u) << 1u) | (is_innov & 1u);
 }
 
 fn unpack_pred_z(v: u32) -> vec4<f32> {

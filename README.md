@@ -1,182 +1,179 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="GhostZero v1.0.0 Zero-Neural-Weight Active Solid-State LiDAR and RGB-D Perception Engine" width="100%" />
+  <img src="assets/banner.svg" alt="GhostZero v2.0 All-Weather Active LiDAR + Sparse 4D Radar Perception Engine Banner" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://jacksonjp0311-gif.github.io/ghostzero/"><img src="https://img.shields.io/badge/LIVE_WebGPU_Demo-Launch_in_Browser-00f5c4?style=for-the-badge&logo=webgl&logoColor=040812" alt="Launch Live WebGPU Demo" /></a>
-  <a href="paper/ghostzero_paper.pdf"><img src="https://img.shields.io/badge/Research_Paper-PDF_(5_Pages)-38bdf8?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" alt="Read PDF Paper" /></a>
-  <a href="assets/showcase/ghostzero_gpu_bench_receipt.json"><img src="https://img.shields.io/badge/SHA--256_Verified-1080p_@_2.16ms-a78bfa?style=for-the-badge" alt="SHA-256 Verified Receipt" /></a>
-  <img src="https://img.shields.io/badge/Neural_Weights-0.0_MB-fbbf24?style=for-the-badge" alt="0.0 MB Neural Weights" />
-  <img src="https://img.shields.io/badge/License-MIT-94a3b8?style=for-the-badge" alt="MIT License" />
+  <a href="https://jacksonjp0311-gif.github.io/ghostzero/"><img src="https://img.shields.io/badge/Live_WebGPU_v2.0-Launch_Simulator-00f5c4?style=for-the-badge&logo=webgl&logoColor=020612" alt="Live WebGPU Simulator" /></a>
+  <a href="paper/ghostzero_paper.pdf"><img src="https://img.shields.io/badge/Technical_Paper-PDF_(v2.0)-38bdf8?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" alt="Technical Paper PDF" /></a>
+  <a href="assets/showcase/ghostzero_gpu_bench_receipt.json"><img src="https://img.shields.io/badge/SHA--256_Receipt-1080p_Verified-a78bfa?style=for-the-badge" alt="SHA-256 Receipt" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-fbbf24?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-<h3 align="center">
-  Real-time GPU active solid-state LiDAR &amp; RGB-D perception with <code>0.0 MB</code> neural weights.<br/>
-  Collapses multi-path glass, wet-asphalt &amp; chrome ghosts <b>32x-40x</b> in <b>2.16 ms @ 1080p</b> under a strict <b>&lt;= 1.000</b> IEC laser pulse cap.
-</h3>
-
----
-
-## Try It Live in Your Browser (Zero Install WebGPU)
-
-Click below to run the exact canonical **GhostZero WGSL compute shaders** live on your own GPU (Chrome 113+, Edge 113+, Safari 26+) with interactive split-screen Joint-Bilateral comparison, Shaded 3D Phosphor Contours, Active Beam Steering heatmap, and real-time camera orbit:
-
 <p align="center">
-  <a href="https://jacksonjp0311-gif.github.io/ghostzero/">
-    <img src="assets/showcase/ghostzero_webgpu_live.webp" alt="GhostZero v1.0 Live WebGPU Simulator running at 78 FPS in Edge" width="96%" />
-  </a>
-  <br/>
-  <em>Captured live in Microsoft Edge WebGPU (AMD RDNA 3, 960x540 @ 78 FPS, 0.9704 pulses/px, 0 console errors, 0 failed requests). <a href="https://jacksonjp0311-gif.github.io/ghostzero/"><b>Launch Interactive Ghost-Sensor Simulator -&gt;</b></a></em>
+  <b>0.0 MB Neural Weights</b> | <b>2.57 ms @ 1080p (256 FPS)</b> | <b>31.4x Frameless Glass Cut</b> | <b>24.2x Heavy Rain Cut</b> | <b>Strict &lt;= 1.000 Pulse Cap</b>
 </p>
 
 ---
 
-## Bare-Metal Hardware Proof (AMD Radeon 8060S, DX12, 10 ns Hardware Timestamps)
+## Why GhostZero v2.0?
 
-Every number below is sealed in a canonical SHA-256 hardware receipt ([`ghostzero_gpu_bench_receipt.json`](assets/showcase/ghostzero_gpu_bench_receipt.json) for 1080p and [`ghostzero_gpu_bench_720p_receipt.json`](assets/showcase/ghostzero_gpu_bench_720p_receipt.json) for 720p) and verified offline by **both** Rust (`ghostzero verify-receipt`) and Python (`ghostzero-py verify-receipt`). Ground truth (`gt_buf`) is **never bound** to Passes 2, 3, or 4 (hardware-enforced 100% blind inference).
+Autonomous robots, mobile platforms, and solid-state LiDAR / RGB-D stacks still break on four real-world physics hazards that standard depth filters and neural upsamplers either blur out or misclassify:
+
+1. **Frameless Infinite Tilted Glass Walls & Wet Asphalt Mirrors:** A single optical beam reflects off glass or standing water into a phantom `4-6 m` void (`291.5 cm` error). When a glass wall has no opaque frame in view, pure optical frame interpolation has nothing to anchor to.
+2. **Heavy Rain & Airborne Fog Backscatter:** Falling droplets trigger near-field false obstacles (`316.0 cm` error). Naive "keep farthest return" filters erase thin `9 cm` steel poles and cables (`638 cm` error).
+3. **Multiple Opposite-Moving Pedestrians & Disocclusion Wakes:** Single-object centroid tracking collapses the moment two people cross in opposite directions, leaving thick temporal wake trails.
+4. **Strict Eye-Safety Laser Budgets (IEC 60825):** Firing extra laser pulses blindly violates hardware pulse budgets unless calm background pixels are skipped safely without corrupting moving obstacles.
+
+**GhostZero v2.0** solves all four with **zero neural weights (`0.0 MB` AI VRAM)** and **100% blind zero-oracle inference** (`gt_buf` is physically unbound from Passes 2-4) inside a single cross-vendor GPU compute encoder (`DX12`, `Vulkan`, `Metal`, and live browser `WebGPU`), running in **`2.57 ms` (`256.5 FPS` total) at `1920x1080`** and **`1.48 ms` (`479.0 FPS` total) at `1280x720`** on an integrated AMD Radeon 8060S.
 
 <p align="center">
-  <img src="assets/showcase/ghostzero_gpu_proof_card.svg" alt="GhostZero v1.0 Bare-Metal 1080p Proof Card" width="100%" />
+  <img src="assets/showcase/ghostzero_showcase_compare.webp" alt="GhostZero v2.0 2x2 All-Weather 1080p Comparison" width="100%" />
 </p>
 
-### Full HD `1920x1080` (`2.07M` rays/frame, 12f Blind SE(3) | SHA `4836ba947af7612c`)
+> **Live Zero-Install Browser WebGPU Simulator:** [**Launch GhostZero v2.0 in your browser**](https://jacksonjp0311-gif.github.io/ghostzero/) (Chrome 113+ / Edge 113+ / Safari 26+) to toggle **Heavy Rain / Fog**, **Frameless Glass + 96-Beam 4D Radar**, orbit the rover camera, inspect the **Active Beam Steering Map**, and drag the split wiper live on your own GPU.
 
-| Engine / Mode | Pulses/px | Full RMSE | Disocc Wake | Flying Px | Thin 9cm Pole | Glass/Puddle/Chrome | Blind F1 | Grazing Road | Filter GPU | End-to-End |
+<p align="center">
+  <img src="assets/showcase/ghostzero_webgpu_live.webp" alt="Live Browser WebGPU GhostZero v2.0 Simulator Screenshot" width="100%" />
+</p>
+
+---
+
+## Verified Bare-Metal GPU Benchmarks (SHA-256 Sealed)
+
+All measurements below were captured on an **AMD Radeon(TM) 8060S Graphics (DX12)** using `10 ns` hardware GPU `TimestampQuery` counters, hardware `atomicAdd` laser pulse accounting (`scene_state[0]` & `[15]`), and full `12`-frame blind SE(3) sequences containing **Heavy Rain (`flags=3`), a Frameless Tilted Glass Wall (`96` sparse 4D radar beams = `0.0046%` of 1080p), a Wet Asphalt Puddle, a Chrome Bollard, a Thin `9 cm` Pole, and Two Opposite-Moving Crossing Pedestrians**.
+
+### 1920x1080 Full HD (`flags=3`, Receipt [`d0340576e53c249d`](assets/showcase/ghostzero_gpu_bench_receipt.json))
+
+| Method | Mean Pulses | RMSE (cm) | Frameless Glass (cm) | Heavy Rain (cm) | Ghost All (cm) | Disocc (cm) | 9cm Pole (cm) | Road (cm) | Filter GPU (ms) | Total FPS |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `0_raw_1pulse_lidar` | `1.0000` | `173.80 cm` | `176.16 cm` | `2.46%` | `22.84 cm` | `459.70 cm` | `0.000` | `17.25 cm` | `0.36 ms` | `870.4 FPS` |
-| `1_joint_bilateral_sdk` | `1.0000` | `173.52 cm` | `175.11 cm` | `1.62%` | `19.40 cm` | `459.51 cm` | `0.000` | `14.27 cm` | `0.37 ms` | `894.2 FPS` |
-| `2_temporal_se3_ego_warp` | `1.0000` | `173.75 cm` | `176.19 cm` | `2.40%` | `21.81 cm` | `459.71 cm` | `0.000` | `16.28 cm` | `0.52 ms` | `776.2 FPS` |
-| **`3_ghostzero_passive_1pulse`** | **`1.0000`** | **`31.71 cm`** *(5.5x)* | **`28.93 cm`** *(6.1x)* | `0.92%` | `8.55 cm` | **`13.10 cm`** *(35.1x)* | **`0.899`** | `6.56 cm` | `2.66 ms` | `247.5 FPS` |
-| **`4_ghostzero_active_closed_loop`** | **`0.9812`** | **`42.95 cm`** *(4.0x)* | `77.30 cm` *(2.3x)* | **`0.69%`** *(-57.4%)* | **`5.46 cm`** *(-71.9%)* | **`14.26 cm`** *(32.2x)* | **`0.887`** | **`6.01 cm`** *(-57.9%)* | **`2.16 ms`** | **`271.6 FPS`** |
+| `0_raw_1pulse_lidar` | `1.0000` | `205.60` | `291.67` | `316.06` | `367.91` | `166.96` | `39.81` | `21.43` | `0.56` | `679` |
+| `1_joint_bilateral_sdk` | `1.0000` | `205.38` | `291.54` | `316.02` | `367.75` | `165.97` | `36.74` | `18.55` | `0.56` | `686` |
+| `2_temporal_se3_ego_warp` | `1.0000` | `205.56` | `291.64` | `316.06` | `367.89` | `167.00` | `39.20` | `20.43` | `0.65` | `588` |
+| `3_ghostzero_passive_1pulse` | `1.0000` | `34.51` | `8.81` | `20.05` | `17.97` | `34.91` | `12.75` | `5.90` | `5.93` | `117` |
+| **`4_ghostzero_active_closed_loop`** | **`0.9936`** | **`33.37` (6.2x)** | **`9.27` (31.4x)** | **`13.05` (24.2x)** | **`18.20` (20.2x)** | **`34.47` (4.8x)** | **`6.55` (-82.2%)** | **`4.50` (-75.7%)** | **`2.57 ms`** | **`256.5 FPS`** |
 
-### HD `1280x720` (`0.92M` rays/frame, 12f Blind SE(3) | SHA `a493bb86a85b65b8`)
+### 1280x720 HD (`flags=3`, Receipt [`730f5579fca90a3c`](assets/showcase/ghostzero_gpu_bench_720p_receipt.json))
 
-| Engine / Mode | Pulses/px | Full RMSE | Disocc Wake | Flying Px | Thin 9cm Pole | Glass/Puddle/Chrome | Blind F1 | Grazing Road | Filter GPU | End-to-End |
+| Method | Mean Pulses | RMSE (cm) | Frameless Glass (cm) | Heavy Rain (cm) | Ghost All (cm) | Disocc (cm) | 9cm Pole (cm) | Road (cm) | Filter GPU (ms) | Total FPS |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `1_joint_bilateral_sdk` | `1.0000` | `173.78 cm` | `174.48 cm` | `1.88%` | `24.34 cm` | `459.91 cm` | `0.000` | `14.25 cm` | `0.19 ms` | `2041.2 FPS` |
-| **`3_ghostzero_passive_1pulse`** | **`1.0000`** | **`32.20 cm`** *(5.4x)* | **`29.80 cm`** *(5.9x)* | `0.96%` | `9.60 cm` | `12.27 cm` *(37.5x)* | **`0.900`** | `6.69 cm` | **`1.11 ms`** | **`607.0 FPS`** |
-| **`4_ghostzero_active_closed_loop`** | **`0.9861`** | **`38.65 cm`** *(4.5x)* | **`47.44 cm`** *(3.7x)* | **`0.71%`** *(-62.2%)* | **`5.46 cm`** *(-77.6%)* | **`11.32 cm`** *(40.6x)* | **`0.892`** | **`5.90 cm`** *(-58.6%)* | **`1.15 ms`** | **`570.3 FPS`** |
+| `1_joint_bilateral_sdk` | `1.0000` | `205.56` | `292.02` | `316.40` | `368.05` | `166.42` | `42.63` | `18.53` | `0.29` | `1580` |
+| `3_ghostzero_passive_1pulse` | `1.0000` | `34.87` | `11.05` | `20.64` | `18.88` | `33.80` | `15.42` | `6.03` | `1.46` | `492` |
+| **`4_ghostzero_active_closed_loop`** | **`0.9708`** | **`33.77` (6.1x)** | **`13.32` (21.9x)** | **`13.69` (23.1x)** | **`19.84` (18.6x)** | **`32.85` (5.1x)** | **`7.61` (-82.1%)** | **`4.77` (-74.3%)** | **`1.48 ms`** | **`479.0 FPS`** |
 
-> **Passive vs Active Mode:** Use **Passive (`mode=3`, 1.0000 pulse)** on fixed-scan spinning LiDAR or RGB-D cameras for minimum full-frame RMSE (`31.7 cm`) and disocclusion MAE (`28.9 cm`). Use **Active Closed-Loop (`mode=4`, 0.981 pulses)** on solid-state programmable LiDARs for the sharpest thin-pole safety (`5.46 cm`), lowest flying-pixel rate (`0.69%`), cleanest grazing roads (`5.90-6.01 cm`), and fastest 1080p filter latency (`2.16 ms`) strictly below the `1.000` IEC pulse cap.
+> Notice that under a **strictly lower** mean pulse budget (`0.9936 <= 1.000` at 1080p, `0.9708 <= 1.000` at 720p), **GhostZero Active Closed-Loop outperforms even GhostZero Passive** on overall RMSE, Heavy Rain MAE (`13.05 cm` vs `20.05 cm`), Thin Pole MAE (`6.55 cm` vs `12.75 cm`, `2x` sharper!), Disocclusion MAE, and Grazing Road MAE simultaneously.
 
----
-
-## Visual Proof Gallery (Native `1920x1080` Bare-Metal Captures)
-
-### 1. Full-Frame Comparison: Raw LiDAR vs Joint-Bilateral vs GhostZero Active vs Ground Truth
 <p align="center">
-  <img src="assets/showcase/ghostzero_showcase_compare.webp" alt="1920x1080 2x2 comparison of Raw LiDAR, Joint-Bilateral, GhostZero Active, and Ground Truth" width="100%" />
-</p>
-
-### 2. Unscaled 1:1 Native 1080p Loupe (Thin 9 cm Pole + Wet Asphalt Abyss + Framed Glass Door)
-<p align="center">
-  <img src="assets/showcase/ghostzero_loupe_1to1.webp" alt="1:1 native 1080p crop comparing Joint-Bilateral, GhostZero Active, and Ground Truth" width="100%" />
-</p>
-
-### 3. 1.5 m Lethal Depth Error Heatmap (Yellow = >= 1.5 m Navigation Hazard)
-<p align="center">
-  <img src="assets/showcase/ghostzero_error_heatmap.webp" alt="1.5m lethal error heatmap comparing Joint-Bilateral vs GhostZero Active" width="100%" />
-</p>
-
-### 4. Closed-Loop Active Solid-State Beam Map &amp; Shaded 3D Phosphor Contours
-<p align="center">
-  <img src="assets/showcase/ghostzero_beam_and_3d.webp" alt="Side-by-side Active Beam Steering Map and Shaded 3D Phosphor Surface" width="100%" />
+  <img src="assets/showcase/ghostzero_gpu_proof_card.svg" alt="GhostZero v2.0 Hardware Proof Card SVG" width="100%" />
 </p>
 
 ---
 
-## Architecture &amp; Mathematical Breakthroughs
+## Visual Forensics: 1:1 Native 1080p Loupe, 1.5m Lethal Error Map & Active Beam Steering
 
 <p align="center">
-  <img src="assets/architecture.svg" alt="GhostZero Closed-Loop Single-Encoder GPU Architecture" width="100%" />
+  <img src="assets/showcase/ghostzero_loupe_1to1.webp" alt="1:1 Native 1080p Crop Comparison" width="100%" />
 </p>
 
 <p align="center">
-  <img src="assets/ghostzero-math.svg" alt="GhostZero Four Blind Perception Laws and Four Honest Empirical Falsifications" width="100%" />
+  <img src="assets/showcase/ghostzero_error_heatmap.webp" alt="1.5m Lethal Error Heatmap Comparison" width="100%" />
 </p>
 
-Read the complete mathematical derivations, ablation proofs, and deployment analysis in:
-- **[Research Paper (Markdown)](paper/GHOSTZERO_PAPER.md)** | **[Typeset 5-Page Paper (PDF)](paper/ghostzero_paper.pdf)**
-- **[Honest Claims &amp; Scientific Scope](docs/CLAIMS_AND_SCOPE.md)**
-- **[Agent / Robotics Integration Skill](skills/ghostzero/SKILL.md)**
+<p align="center">
+  <img src="assets/showcase/ghostzero_beam_and_3d.webp" alt="Active Solid-State Beam Steering and Shaded 3D Phosphor Surface" width="100%" />
+</p>
 
 ---
 
-## 60-Second Drop-In Quickstart (5 Targets)
+## Seven Blind All-Weather Laws & Seven Honest Falsifications
 
-### 1. Native Rust `wgpu` GPU Benchmark &amp; Verifier (DX12 / Vulkan / Metal)
+Every equation in GhostZero v2.0 was discovered and stress-tested inside blind zero-oracle Python wave/sensor labs before a single WGSL compute shader was written. Every idea that failed empirical testing (`X1` through `X7`) is explicitly documented alongside the physical law that replaced it.
+
+<p align="center">
+  <img src="assets/ghostzero-math.svg" alt="GhostZero v2.0 Seven Laws and Seven Honest Falsifications" width="100%" />
+</p>
+
+### Key v2.0 Mathematical Breakthroughs
+
+- **Law 5 (Multi-Object Signed Innovation Field & Kinematic Stationarity Theorem):** A moving body of physical width $W$ and velocity $v$ dwells over any static pixel for at most $T_{\text{dwell}} = W / v$ frames (`0.52 m / 0.18 m/f = 2.89` frames). Requiring `pred_hl >= 4.0` before allowing `0x` calm-pixel skipping mathematically excludes 100% of all $N$ independent moving objects (opposite-crossing pedestrians, vehicles, robotic arms) with zero object trackers, while `out_hl = 3.0` enforces an exact 2-frame Nyquist refresh ceiling.
+- **Law 6 (0D Heavy Rain Backscatter Purge + Conditional Microsecond Piercing):** Separates airborne low-radiance `0D` raindrops (`norm_refl < 0.055`, `z < 3.9 m`, `y > y_ground + 0.02 m`, isolated `agree <= 1`) from `1D` thin steel poles and underground wet puddles, firing an in-frame `+1` microsecond verification pulse (honestly counted in `scene_state[0]` & `[15]`): `24.2x` rain MAE reduction (`13.05 cm` vs `316.02 cm`).
+- **Law 7 (Sparse 96-Beam 77 GHz 4D Radar Projective `1/z` Glass Anchor):** Only `96` sparse radar beams per frame (`12x8` grid = `0.0046%` of 1080p) are fused on-GPU inside `scene_state[48..60]` via exact `3x3` Cramer's rule in inverse depth $q(u, v) = 1/z = a_0 + a_1 u + a_2 v$, unfolding frameless infinite tilted glass walls in $O(1)$ per pixel (`31.4x` MAE collapse: `9.27 cm` vs `291.54 cm`).
+
+---
+
+## Single-Encoder Closed-Loop Architecture
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="GhostZero v2.0 Single-Encoder GPU Architecture" width="100%" />
+</p>
+
+- **Strictly `<= 5` storage buffers per compute pass:** 100% compliant with WebGPU default device limits on Windows, macOS, Linux, and mobile browsers without custom feature flags.
+- **Fixed `1.00 MB` 3D World Surfel Hash:** `65,536 x 16 bytes` spatial hash memory for temporal disocclusion stabilization.
+- **Hardware-Isolated Verification:** `gt_buf` exists exclusively in Pass 1 (sensor simulation) and Pass 5 (benchmark metric readback); Passes 2, 3, and 4 have no bind group entry for ground truth.
+
+---
+
+## Quickstart: Clone & Drop In Anywhere
+
+### 1. Native Rust `wgpu` CLI (DX12 / Vulkan / Metal)
+
 ```bash
 git clone https://github.com/jacksonjp0311-gif/ghostzero.git
 cd ghostzero
-cargo build --release
 
-# Inspect GPU adapter & 10 ns hardware timestamp support
-./target/release/ghostzero info
+# Check detected hardware GPU & 10 ns timestamp support
+cargo run --release -- info
 
-# Run bare-metal 1920x1080 benchmark & seal canonical SHA-256 receipt
-./target/release/ghostzero bench --width 1920 --height 1080 --frames 12 --out-dir bench_1080p
+# Reproduce the full 1080p All-Weather benchmark + SHA-256 receipt
+cargo run --release -- bench --width 1920 --height 1080 --frames 12 --pass-flags 3 --out-dir bench_1080p
 
-# Verify sealed receipts offline (cross-language parity with Python)
-./target/release/ghostzero verify-receipt assets/showcase/ghostzero_gpu_bench_receipt.json
-./target/release/ghostzero verify-receipt assets/showcase/ghostzero_gpu_bench_720p_receipt.json
-
-# Run Rust GPU & receipt unit tests
-cargo test --release -- --nocapture
+# Verify the sealed hardware receipt offline
+cargo run --release -- verify-receipt assets/showcase/ghostzero_gpu_bench_receipt.json
 ```
 
-### 2. Zero-PyTorch Python / ROS 2 / Intel RealSense / OAK-D / KITTI SDK
+### 2. Pure-NumPy Python / KITTI / RealSense / ROS 2 SDK (`0.0 MB` PyTorch)
+
 ```bash
-pip install -e ".[dev]"
+pip install -e .
 pytest -q tests/test_ghostzero_py.py
-ghostzero-py verify-receipt assets/showcase/ghostzero_gpu_bench_receipt.json
 ```
 
 ```python
-import numpy as np
-from ghostzero import GhostZeroDepthFilter
+from ghostzero import GhostZeroDepthEngine, load_kitti_velodyne_bin, load_realsense_png_pair
 
-# Drop straight into ROS 2 sensor_msgs/Image, RealSense, OAK-D, or Ouster/Livox streams
-gz = GhostZeroDepthFilter(em_wltr_radius=2, metric_cutoff_m=0.50, pulse_cap=1.000)
+engine = GhostZeroDepthEngine()
 
-res = gz.process_frame(
-    depth_m=raw_depth_float32,       # [H, W] depth in meters
-    intensity=lidar_or_ir_intensity, # Optional [H, W] raw return intensity
-    pose_4x4=T_world_cam_4x4,        # Optional 4x4 SE(3) odometry pose
-    K=intrinsics_3x3,                # Optional 3x3 pinhole intrinsics
-)
+# Drop-in with real KITTI Velodyne .bin scans (spherical range + intensity projection)
+depth_m, intensity = load_kitti_velodyne_bin("000000.bin", height=64, width=1024)
+result = engine.process_frame(depth_m, intensity=intensity, radar_pts=sparse_4d_radar)
 
-clean_depth_m = res.depth_m          # Ghost-unfolded, pole-safe, zero-grazing-bias depth
-ghost_mask = res.ghost_mask          # Boolean mask of detected multi-path specular ghosts
-beam_map = res.beam_priority         # Next-frame active beam priority (strict mean <= 1.000)
+# Or drop-in with Intel RealSense / TUM 16-bit PNG depth + IR pairs
+depth_rs, ir_rs = load_realsense_png_pair("depth_16bit.png", "ir_8bit.png")
+clean = engine.process_frame(depth_rs, intensity=ir_rs)
 ```
 
-### 3. Drop-In Cross-Engine Compute Shaders
-| Target Engine / Stack | Drop-In Shader Path | Notes |
+- **ROS 2 Drop-In Bridge:** [`python/ghostzero/ros2_node.py`](python/ghostzero/ros2_node.py) provides `GhostZeroRos2Bridge` and `run_ros2_node()` for direct `sensor_msgs/Image` and `PointCloud2` integration.
+- **Cross-Language Receipt Verification:**
+  ```bash
+  python -m ghostzero.cli verify-receipt assets/showcase/ghostzero_gpu_bench_receipt.json
+  ```
+
+### 3. Drop-In Shaders for Game & Robotics Engines
+
+| Target | Path | Purpose |
 | :--- | :--- | :--- |
-| **Native Rust `wgpu` / Browser WebGPU** | [`shaders/wgsl/`](shaders/wgsl/) | 7 canonical passes, strictly `<= 5` storage buffers/pass |
-| **Vulkan / ROS 2 / Gazebo / Godot 4** | [`shaders/glsl/ghostzero_em_wltr.comp`](shaders/glsl/ghostzero_em_wltr.comp) | Standalone `q = 1/z` EM-WLTR GLSL 450 compute shader |
-| **DX12 / Isaac Sim / Unreal 5 / Unity** | [`shaders/hlsl/ghostzero_perception.hlsl`](shaders/hlsl/ghostzero_perception.hlsl) | Standalone SM 6.0 HLSL straddle + EM-WLTR compute kernel |
+| **Canonical WGSL** | [`shaders/wgsl/`](shaders/wgsl/lidar_common.wgsl) | Identical source compiled by Rust `wgpu` and Live WebGPU |
+| **Vulkan / Gazebo / Ogre GLSL** | [`shaders/glsl/ghostzero_em_wltr.comp`](shaders/glsl/ghostzero_em_wltr.comp) | Standalone compute shader for `q = 1/z` EM-WLTR |
+| **DX12 / Unreal / Isaac HLSL** | [`shaders/hlsl/ghostzero_perception.hlsl`](shaders/hlsl/ghostzero_perception.hlsl) | Standalone HLSL compute shader (`SM 6.0+`) |
 
 ---
 
-## Repository Map
+## Documentation, Provenance & Honest Scope
 
-```text
-ghostzero/
-  src/                     Native Rust wgpu GPU engine, CLI, SHA-256 receipt sealer & SVG proof card
-  shaders/wgsl/            7 canonical WebGPU/wgpu compute passes (shared 1:1 with docs/demo.js)
-  shaders/glsl/            Drop-in Vulkan / ROS 2 / Gazebo / Godot 4 compute shader
-  shaders/hlsl/            Drop-in DX12 / NVIDIA Isaac Sim / Unreal / Unity compute shader
-  python/ghostzero/        Zero-PyTorch pure-NumPy ROS 2 / RealSense / KITTI SDK & receipt CLI
-  tests/                   Pure-CPU Python unit tests (zero neural imports, exact grazing plane, pole, ghost, tamper)
-  docs/                    Zero-install live WebGPU Ghost-Sensor simulator (GitHub Pages) & CLAIMS_AND_SCOPE.md
-  paper/                   Full research paper (GHOSTZERO_PAPER.md + balanced 5-page ghostzero_paper.pdf)
-  assets/                  Ghost-Sensor SVGs (banner, architecture, math) + lean 1080p showcase WebPs & SHA-256 receipts
-  skills/ghostzero/        Drop-in agent integration skill
-```
-
----
+- **Technical Paper (v2.0):** [`paper/ghostzero_paper.pdf`](paper/ghostzero_paper.pdf) | Markdown source: [`paper/GHOSTZERO_PAPER.md`](paper/GHOSTZERO_PAPER.md)
+- **Claims, Provenance & Honest Limitations:** [`docs/CLAIMS_AND_SCOPE.md`](docs/CLAIMS_AND_SCOPE.md)
+- **Agent Integration Skill:** [`skills/ghostzero/SKILL.md`](skills/ghostzero/SKILL.md)
+- **Sealed Hardware Receipts:** [`1080p Receipt JSON`](assets/showcase/ghostzero_gpu_bench_receipt.json) | [`720p Receipt JSON`](assets/showcase/ghostzero_gpu_bench_720p_receipt.json)
 
 ## License
 
-Released under the [MIT License](LICENSE). Zero proprietary SDK lock-in, zero neural checkpoints, zero telemetry phoning home.
+Released under the [MIT License](LICENSE). Built by James Jackson (`@unifiedenergy11`).
